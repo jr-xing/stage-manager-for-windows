@@ -1,0 +1,138 @@
+package app
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/e1roy/stage_manager_for_windows/internal/catalog"
+	"github.com/e1roy/stage_manager_for_windows/internal/settings"
+	"github.com/e1roy/stage_manager_for_windows/internal/winapi"
+	"github.com/egoist/mygo/ui"
+)
+
+func TestWindowAfter(t *testing.T) {
+	ws := []catalog.Window{{HWND: 1, Z: 2}, {HWND: 2, Z: 0}, {HWND: 3, Z: 1}}
+	for _, c := range []struct {
+		name string
+		ws   []catalog.Window
+		cur  winapi.HWND
+		back bool
+		want winapi.HWND // 0 for none
+	}{
+		{"next", ws, 1, false, 2},
+		{"next around the end", ws, 3, false, 1},
+		{"back", ws, 3, true, 2},
+		{"back around the start", ws, 1, true, 3},
+		{"from outside, the front-most", ws, 9, false, 2},
+		{"from outside, back too", ws, 9, true, 2},
+		{"the only window, in it", ws[:1], 1, false, 0},
+		{"the only window, from outside", ws[:1], 9, false, 1},
+		{"an empty stage", nil, 9, false, 0},
+	} {
+		w, ok := windowAfter(c.ws, c.cur, c.back)
+		if w.HWND != c.want || ok != (c.want != 0) {
+			t.Errorf("%s: %d %v, want %d", c.name, w.HWND, ok, c.want)
+		}
+	}
+}
+
+// pressStageKey goes to the next window and puts it in front, as Windows
+// does, changing the z-order the windows are listed in.
+func pressStageKey(a *App, d *display, cur winapi.HWND) winapi.HWND {
+	w, _ := windowAfter(a.turns(d), cur, false)
+	for _, g := range d.onStage {
+		for i := range g.windows {
+			if g.windows[i].HWND == w.HWND {
+				g.windows[i].Z = -1
+			}
+			g.windows[i].Z++
+		}
+		slices.SortFunc(g.windows, frontFirst)
+	}
+	return w.HWND
+}
+
+// Every window has its turn, though each press changes the z-order, with
+// the list of the stage's windows or without it.
+func TestStageKeyReachesEveryWindow(t *testing.T) {
+	for _, list := range []bool{true, false} {
+		s, _, tt := testLineup(t)
+		s.a.settings.StageList = list
+		tt.Frame()
+		cur := winapi.HWND(10)
+		var got []winapi.HWND
+		for range 4 {
+			cur = pressStageKey(s.a, s.d, cur)
+			got = append(got, cur)
+			tt.Frame()
+		}
+		if want := []winapi.HWND{11, 20, 10, 11}; !slices.Equal(got, want) {
+			t.Errorf("list %v: went through %v, want %v", list, got, want)
+		}
+	}
+}
+
+func TestKeyName(t *testing.T) {
+	for _, c := range []struct {
+		mods ui.Modifiers
+		key  ui.Key
+		want string
+		back string
+	}{
+		{ui.Alt, ui.KeyBackquote, settings.DefaultStageKey, "Alt+Shift+`"},
+		{ui.Ctrl | ui.Alt, ui.KeyW, "Ctrl+Alt+W", "Ctrl+Alt+Shift+W"},
+		{ui.Super | ui.Shift, ui.Key3, "Win+Shift+3", "Win+Shift+3"},
+		{0, ui.KeyF8, "F8", "Shift+F8"},
+		{ui.Alt, ui.KeyF4, "", ""},
+		{ui.Alt, ui.KeyTab, "", ""},
+		{ui.Shift, ui.KeyA, "", ""},
+		{0, ui.KeyBackquote, "", ""},
+	} {
+		got := keyName(c.mods, c.key)
+		if got != c.want {
+			t.Errorf("%v %v: %q, want %q", c.mods, c.key, got, c.want)
+		}
+		if got != "" && withShift(got) != c.back {
+			t.Errorf("%q back: %q, want %q", got, withShift(got), c.back)
+		}
+	}
+}
+
+// The settings take a new key as it is pressed, and give the old one back
+// for as long as they wait for it.
+func TestKeyField(t *testing.T) {
+	a := &App{settings: settings.Default(), media: newMedia()}
+	sw := &settingsWindow{a: a, tab: 2}
+	sw.load()
+	tt := ui.NewTester(sw.view, 760, 1000)
+	tt.Frame()
+	press := func() {
+		t.Helper()
+		if err := tt.Click(sw.s.StageKey); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !sw.keying || !a.stageKeyOff || !tt.HasText(a.tr().PressKey) {
+			t.Fatal("not waiting for a key once clicked")
+		}
+	}
+	press()
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if sw.keying || a.stageKeyOff || sw.s.StageKey != settings.DefaultStageKey {
+		t.Fatalf("after Escape: waiting %v, key %q", sw.keying, sw.s.StageKey)
+	}
+	press()
+	tt.ClickAt(400, 990)
+	tt.Frame()
+	if sw.keying || a.stageKeyOff {
+		t.Fatal("still waiting after a click elsewhere")
+	}
+	press()
+	// One that would take plain typing is not a key.
+	tt.Key(ui.Shift, ui.KeyA)
+	tt.Frame()
+	if !sw.keying {
+		t.Fatal("stopped waiting at Shift+A")
+	}
+}

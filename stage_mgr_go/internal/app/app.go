@@ -128,7 +128,8 @@ type display struct {
 	strip   *strip
 	sets    []*set // the strip's cards, top first
 	onStage []*group
-	covered bool // a window on the stage covers the cards (floating mode)
+	turns   []winapi.HWND // the stage's windows as its keys last went through them (stagekeys.go)
+	covered bool          // a window on the stage covers the cards (floating mode)
 	// autoHidden is whether the foreground is a full-screen or excluded app
 	// on this display, which hides its strip (autohide.go).
 	autoHidden bool
@@ -222,6 +223,26 @@ type App struct {
 	// unhookWinTab gives Win+Tab back to Task View, while the overview
 	// has it (events.go).
 	unhookWinTab func()
+	// stageKey is the key that goes through the stage's windows while it is
+	// taken, and "" otherwise (stagekeys.go); stageKeyLost is set while
+	// another program has the one asked for. stageKeyOff gives it back while
+	// the settings wait for another to be pressed.
+	stageKey     string
+	stageKeyLost bool
+	stageKeyOff  bool
+	// stageEscape is the key that leaves the choice of a window, while
+	// there is one to leave.
+	stageEscape string
+	// unhookAltTab gives Alt+Tab back to Windows' switcher, and tabsShared is
+	// the displays it has stages to choose from on, for the hook's thread
+	// (stagetabs.go).
+	unhookAltTab func()
+	tabsShared   atomic.Pointer[map[winapi.HMONITOR]bool]
+	// choice is the stage or the window being chosen with the keys, if any,
+	// and switcher the panel that shows it, made the first time it does
+	// (switcher.go).
+	choice   *choice
+	switcher *switcher
 
 	// drag is the window the user is moving, if any.
 	drag *drag
@@ -985,6 +1006,9 @@ func (a *App) redraw() {
 		if d.strip != nil {
 			d.strip.win.Invalidate()
 		}
+	}
+	if a.choice != nil && a.switcher != nil {
+		a.switcher.win.Invalidate()
 	}
 }
 

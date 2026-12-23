@@ -113,6 +113,15 @@ func TestSnapshots(t *testing.T) {
 	a.settings.AllStages = true
 	d.sets[2].staged = true
 	shoot("strip-staged.png", s.view, 220, 1000, nil)
+	// The switcher, over the stages: a few, and more than a row of them.
+	for _, n := range []int{4, 11} {
+		ch := &choice{d: d, stages: true, at: 1}
+		for i := range n {
+			ch.items = append(ch.items, choiceItem{key: d.sets[i%len(d.sets)].key})
+		}
+		pop := &switcher{a: a, ch: ch, scale: 1, l: layoutSwitcher(n, 1800, 900)}
+		shoot(fmt.Sprintf("overview-switcher-%d.png", n), pop.view, int(pop.l.w)+1, int(pop.l.h)+1, nil)
+	}
 	a.settings.StagedOpacity, a.settings.StagedGray = 0.7, 0.3
 	shoot("strip-staged-light.png", s.view, 220, 1000, nil)
 	a.settings.StagedOpacity, a.settings.StagedGray = settings.Default().StagedOpacity, settings.Default().StagedGray
@@ -220,6 +229,8 @@ func TestSnapshots(t *testing.T) {
 		stage = append(stage, g)
 	}
 	d.onStage = stage[:2]
+	pop := &switcher{a: a, ch: &choice{d: d, at: 1, items: []choiceItem{{h: stage[0].windows[0].HWND}, {h: stage[0].windows[1].HWND}, {h: stage[1].windows[0].HWND}}}, scale: 1, l: layoutSwitcher(3, 1800, 900)}
+	shoot("overview-switcher-windows.png", pop.view, int(pop.l.w)+1, int(pop.l.h)+1, nil)
 	a.fg.prev = stage[0].windows[1].HWND
 	shoot("strip-lineup.png", s.view, 220, 1000, nil)
 	shoot("strip-lineup-hover.png", s.view, 220, 1000, func(tt *ui.Tester) {
@@ -403,6 +414,10 @@ func TestSnapshots(t *testing.T) {
 		shoot(fmt.Sprintf("settings-join-%s.png", l), sw.view, 760, 700, nil)
 	}
 	sw.s.JoinStage, sw.s.OwnStage = false, nil
+	// Another program has the key that goes through the stage's windows.
+	sw.tab, a.stageKeyLost = 2, true
+	shoot("settings-key-taken.png", sw.view, 760, 700, nil)
+	a.stageKeyLost = false
 	a.settings.Language = i18n.SimplifiedChinese
 	sw.tab = 1
 	shoot("settings-wide.png", sw.view, 1100, 600, nil)

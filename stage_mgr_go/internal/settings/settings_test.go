@@ -219,6 +219,29 @@ func TestWinTab(t *testing.T) {
 	}
 }
 
+func TestStageKeys(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	// Settings from before the stage had keys take them.
+	os.WriteFile(path, []byte(`{"width": 240}`), 0o644)
+	if !NewStore(dir).Load().StageKeys {
+		t.Fatal("settings without stageKeys loaded it off")
+	}
+	os.WriteFile(path, []byte(`{"stageKeys": false}`), 0o644)
+	if NewStore(dir).Load().StageKeys {
+		t.Fatal("stageKeys turned off loaded on")
+	}
+	// Alt+Tab is taken only once asked for, and the key is never blank.
+	os.WriteFile(path, []byte(`{"stageKey": " "}`), 0o644)
+	if s := NewStore(dir).Load(); s.AltTab || s.StageKey != DefaultStageKey {
+		t.Fatalf("altTab %v, stageKey %q", s.AltTab, s.StageKey)
+	}
+	os.WriteFile(path, []byte(`{"altTab": true, "stageKey": "Ctrl+Alt+W"}`), 0o644)
+	if s := NewStore(dir).Load(); !s.AltTab || s.StageKey != "Ctrl+Alt+W" {
+		t.Fatalf("altTab %v, stageKey %q", s.AltTab, s.StageKey)
+	}
+}
+
 func TestStageList(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")

@@ -149,6 +149,11 @@ func maskWinKey() {
 	procSendInput.Call(uintptr(len(in)), uintptr(unsafe.Pointer(&in[0])), unsafe.Sizeof(in[0]))
 }
 
+// MaskAlt keeps the Alt key held for a hot key from opening the menu of the
+// window in front as it is let go: with the hot key taken by Windows, the
+// window saw Alt go down and up with nothing between.
+func MaskAlt() { maskWinKey() }
+
 // HookWinTab takes Win+Tab from Windows, which opens Task View with it, and
 // calls fn once per press instead. fn runs on the hook's thread and must
 // not block: Windows holds every key of the desktop till the hook returns.

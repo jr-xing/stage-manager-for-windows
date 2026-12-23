@@ -307,6 +307,9 @@ func (d *Display) Leave(app string) {
 	d.claimNames()
 }
 
+// Recent returns the apps switched off the stage, the last to leave first.
+func (d *Display) Recent() []string { return slices.Clone(d.recent) }
+
 // Previous returns the set in the strip of the app last switched off the
 // stage, or nil: what comes back when the apps that took its place close,
 // as when the user went to them from the taskbar rather than from it.

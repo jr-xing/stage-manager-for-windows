@@ -38,6 +38,9 @@ type settingsWindow struct {
 	notice string
 
 	widthTimer *time.Timer
+	// keying is set while the pane waits for a key to be pressed
+	// (keyField).
+	keying bool
 }
 
 func (a *App) openSettings() {
@@ -79,7 +82,10 @@ func (a *App) openSettings() {
 	if w, h := sw.win.ContentSize(); h < minSettingsHeight {
 		sw.win.SetContentSize(w, 580)
 	}
-	sw.win.OnClosed(func() { a.settingsUI = nil })
+	sw.win.OnClosed(func() {
+		a.settingsUI = nil
+		sw.setKeying(false)
+	})
 	a.settingsUI = sw
 	winapi.Activate(winapi.HWND(sw.win.NativeHandle()))
 	go func() {
@@ -868,6 +874,21 @@ func (sw *settingsWindow) stagePane(c *ui.Context, f form, tr *i18n.Strings) {
 				sw.apply()
 			}
 		})
+		f.row(c, tr.AltTab, tr.AltTabDesc, func() {
+			if ui.Switch(c, &sw.s.AltTab).Changed() {
+				sw.apply()
+			}
+		})
+		desc = tr.StageKeysDesc
+		if sw.a.stageKeyLost {
+			desc = fmt.Sprintf(tr.StageKeysTaken, sw.s.StageKey)
+		}
+		f.row(c, tr.StageKeys, desc, func() {
+			sw.keyField(c, f.t, tr)
+			if ui.Switch(c, &sw.s.StageKeys).Changed() {
+				sw.apply()
+			}
+		})
 	})
 	f.section(c, tr.Grouping, func() {
 		f.row(c, tr.SplitWindows, tr.SplitWindowsDesc, func() {
@@ -907,6 +928,59 @@ func (sw *settingsWindow) stagePane(c *ui.Context, f form, tr *i18n.Strings) {
 			}
 		})
 	})
+}
+
+// keyField shows the key that goes through the stage's windows, and once
+// clicked waits for another to be pressed in its place: any that may be one
+// (keyName) is taken as it goes down. Escape, or a click elsewhere, leaves
+// the key as it was. It is red while another program has the key.
+func (sw *settingsWindow) keyField(c *ui.Context, t *ui.Theme, tr *i18n.Strings) {
+	label := sw.s.StageKey
+	if sw.keying {
+		label = tr.PressKey
+	}
+	el := ui.Button(c.Key("stage-key"), label).MinWidth(96).Disabled(!sw.s.StageKeys)
+	switch {
+	case sw.keying:
+		el.TextColor(t.Accent)
+	case sw.a.stageKeyLost:
+		el.TextColor(t.Danger)
+	}
+	if sw.keying && !el.Focused() {
+		sw.setKeying(false)
+	} else if !sw.keying && el.Clicked() {
+		el.Focus()
+		sw.setKeying(true)
+	}
+	el.HandleInput(func(ev ui.InputEvent) bool {
+		if !sw.keying || ev.Kind != ui.InputKeyDown {
+			return false
+		}
+		if ev.Key == ui.KeyEscape {
+			sw.setKeying(false)
+			return true
+		}
+		if name := keyName(ev.Mods, ev.Key); name != "" {
+			sw.s.StageKey = name
+			sw.setKeying(false)
+			sw.apply()
+		}
+		return true
+	})
+}
+
+// setKeying starts or ends waiting for a key. The one there is given back
+// meanwhile: pressed again, it would go through the windows rather than
+// reach the settings.
+func (sw *settingsWindow) setKeying(on bool) {
+	if sw.keying == on {
+		return
+	}
+	sw.keying, sw.a.stageKeyOff = on, on
+	sw.a.syncHooks()
+	if sw.win != nil {
+		sw.win.Invalidate()
+	}
 }
 
 // appItem is an entry of a list of apps, as the companions, as the list

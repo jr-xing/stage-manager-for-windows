@@ -78,12 +78,23 @@ func (s *strip) stageWindows() []catalog.Window {
 		s.line.order = s.line.order[:0]
 		return nil
 	}
-	pos := make(map[winapi.HWND]int, len(s.line.order))
-	for i, h := range s.line.order {
+	out := orderWindows(s.d.onStage, s.line.order)
+	s.line.order = s.line.order[:0]
+	for _, w := range out {
+		s.line.order = append(s.line.order, w.HWND)
+	}
+	return out
+}
+
+// orderWindows returns the windows of the apps in groups, app by app, each
+// app's windows as known has them, and new ones after, front first.
+func orderWindows(groups []*group, known []winapi.HWND) []catalog.Window {
+	pos := make(map[winapi.HWND]int, len(known))
+	for i, h := range known {
 		pos[h] = i
 	}
 	var out []catalog.Window
-	for _, g := range s.d.onStage {
+	for _, g := range groups {
 		ws := slices.Clone(g.windows)
 		slices.SortStableFunc(ws, func(x, y catalog.Window) int {
 			px, okx := pos[x.HWND]
@@ -99,10 +110,6 @@ func (s *strip) stageWindows() []catalog.Window {
 			return frontFirst(x, y)
 		})
 		out = append(out, ws...)
-	}
-	s.line.order = s.line.order[:0]
-	for _, w := range out {
-		s.line.order = append(s.line.order, w.HWND)
 	}
 	return out
 }
@@ -401,14 +408,8 @@ func (s *strip) placeThumbs(want map[winapi.HWND]thumbAt, dx float32) {
 			// The still or icon under it goes in the next frame.
 			s.win.Invalidate()
 		}
-		// The window's visible frame, without the borders it resizes by,
-		// which are see-through.
-		frame, win := winapi.FrameBounds(h), winapi.WindowRect(h)
-		if frame.Empty() {
-			frame = win
-		}
-		src := winapi.Rect{Left: frame.Left - win.Left, Top: frame.Top - win.Top, Right: frame.Right - win.Left, Bottom: frame.Bottom - win.Top}
-		f := fitIn(at.area, float64(frame.W())/float64(max(frame.H(), 1)))
+		src, aspect := pictureOf(h)
+		f := fitIn(at.area, aspect)
 		dest := winapi.Rect{Left: px(f.X + dx), Top: px(f.Y), Right: px(f.X + dx + f.W), Bottom: px(f.Y + f.H)}
 		op := float64(at.op)
 		if th.visible && dest == th.dest && src == th.src && math.Abs(op-th.op) < 0.004 {
@@ -422,6 +423,17 @@ func (s *strip) placeThumbs(want map[winapi.HWND]thumbAt, dx float32) {
 		th.dest, th.src, th.op, th.visible = dest, src, op, op > 0
 	}
 	s.sampleTints()
+}
+
+// pictureOf is the part of a window its picture shows, in the window's own
+// coordinates, and its shape: the visible frame, without the borders it
+// resizes by, which are see-through.
+func pictureOf(h winapi.HWND) (src winapi.Rect, aspect float64) {
+	frame, win := winapi.FrameBounds(h), winapi.WindowRect(h)
+	if frame.Empty() {
+		frame = win
+	}
+	return frame.Offset(-win.Left, -win.Top), float64(frame.W()) / float64(max(frame.H(), 1))
 }
 
 // sampleTints reads the colors of the windows of the list from their

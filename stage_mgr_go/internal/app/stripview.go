@@ -668,7 +668,7 @@ func (s *strip) card(c *ui.Context, g *set, box ui.Rect) ui.Rect {
 			windows.Children(func() {
 				s.previousMark(c, g, stack)
 				for i := len(stack) - 1; i >= 0; i-- {
-					s.windowStill(c, g, i, stack[i], gray)
+					windowStill(c, a, g, i, stack[i], gray)
 				}
 				// While the pointer is on the card, a button on the top right
 				// corner of its front window, half out of it, closes the card's
@@ -893,16 +893,16 @@ func frosted(el ui.Element) ui.Element {
 // grayOver keys the gray copy of a window's still, drawn over it.
 type grayOver struct{ h winapi.HWND }
 
-// windowStill draws the i-th window of a card: its still, or while it has
+// windowStill draws the i-th window of a card, or of a stage in the switcher: its still, or while it has
 // none, a frosted pane with its app's icon. Gray, from 0 to 1, is how far
 // the still goes gray: the built-in grayscale is all or nothing, so a gray
 // copy of it is drawn over it, that much opaque.
-func (s *strip) windowStill(c *ui.Context, g *set, i int, r ui.Rect, gray float32) {
+func windowStill(c *ui.Context, a *App, g *set, i int, r ui.Rect, gray float32) {
 	w := g.windows[i]
 	// The shadow and corners are those of the flight landing in it
 	// (cardShade, stillRadius), so that nothing jumps as it hands over.
 	radius, sh := stillRadius(r.H), cardShade(r.H)
-	if st := s.a.media.still(w.HWND); st != nil {
+	if st := a.media.still(w.HWND); st != nil {
 		sh.cast(ui.Image(c.Key(w.HWND), st.card).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).
 			Fit(ui.FillBox).Radius(radius))
 		if gray > 0.005 {
@@ -914,7 +914,7 @@ func (s *strip) windowStill(c *ui.Context, g *set, i int, r ui.Rect, gray float3
 	pane := sh.cast(frosted(ui.Column(c.Key(w.HWND)).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).Radius(radius))).
 		Center().Gap(4).Padding(6)
 	pane.Children(func() {
-		if icon := s.a.media.cachedIcon(w); icon != nil && i < len(g.apps) {
+		if icon := a.media.cachedIcon(w); icon != nil && i < len(g.apps) {
 			sz := min(r.H*0.38, 48)
 			ui.Image(c, icon).Size(sz, sz).Opacity(0.85)
 		}

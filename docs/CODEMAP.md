@@ -69,6 +69,9 @@ stage_mgr_go/
 | `media.go` | `media`、`still`、`capture`、`stillHeight`、`flyBudgets`、图标缓存（`icon`/`cachedIcon`/`shellIcon`） | 静帧（`PrintWindow`）与图标、内存预算（按 `Quality`）、`LightFlights`；图标先看是不是打包应用（UWP、商店应用）：`winapi.PackageAppID` 按进程、找不到程序时 `winapi.WindowAppID` 按窗口（挂起的 UWP 框架窗口）拿到 AppUserModelID，用 `shell:AppsFolder\<ID>` 取开始菜单/任务栏上的图标（打包应用的 exe 里多半没有图标，直接取会得到系统的通用程序图标）；否则取 exe 里最大的那张，再退到 shell、窗口图标 | `PrintWindow` 会等目标应用绘制，只能在 goroutine 里做，并且带超时 |
 | `iconfit.go` | `iconBounds` | 按 alpha 裁掉图标四周透明边 | 有单测 |
 | `lineup.go` | `lineup`、`lineThumb`、`lineTint`、`stageWindows`、`lineupFor`、`lineupView`/`lineTile`/`lineMore`、`placeThumbs`、`sampleTints`、`overLineup`、`bringForward`、`unstage`、`lineupLift`、`closeButton`（卡片和小框共用的圆形关闭按钮） | 舞台窗口列表（`settings.StageList`，默认开）：舞台有 2 个以上窗口时在侧边栏顶部从上到下列出独立的小框（外面不再包一层），每个小框是序号 `1/N` + 标题 + DWM 实时缩略图，应用图标在小框外侧的下角（与卡片一致，右侧侧边栏镜像到右下角；缩略图区域两侧让出图标那一列，免得 DWM 把图标盖住），当前窗口（`a.fg.prev`，否则最前的）用强调色描边；点击 `actFront`，悬停出现关闭按钮 `actClose`，右键可 `actUnstage`；小框在指针下按 `lineupLift`（6%）绕中心放大、阴影加深，DWM 缩略图同步放大；放不下时最后一行“还有 N 个”打开概览 | 缩略图是 DWM 画在侧边栏窗口之上的，MyGo 画的东西（包括 tooltip）会被盖住，所以不用 tooltip；位置每帧随 `reveal` 平移手动同步；顺序在帧间保持稳定（按应用、再按首次出现），点击改变 z 序时列表不跳；几何在 `layout.go` 的 `layoutLineup`，卡片经 `layoutStrip` 的 `head` 参数让出顶部 |
+| `stagekeys.go` | `syncStageKeys`、`nextWindow`、`turns`、`windowAfter`、`keyName`、`withShift`、`modsHeld`、`syncStageEscape` | 在前台窗口所在显示器的舞台窗口之间切换（`settings.StageKeys`，默认开）；按键是 `settings.StageKey`（默认 Alt+`），加 Shift 反向。修饰键还按着就打开 `switcher.go` 的选择，松开才切换；没有修饰键的按键（如 F8）直接切换。普通全局热键（`mygo.GlobalShortcut`），由 `syncHooks` 统一注册与释放；被别的程序占用时 `a.stageKeyLost` 为真，设置页的按键变红、说明换成 `StageKeysTaken`。设置页 `keyField` 点一下后等按键，期间 `a.stageKeyOff` 先把旧热键还回去，否则按下的键到不了设置窗口。激活前用 `winapi.MaskAlt` 发一个掩码键，免得松开 Alt 时弹出窗口菜单 | 顺序取自列表（`lineup.go: orderWindows`），列表关掉时记在 `display.turns` 里；切换、概览、最小化进行中时不响应；选择窗口期间另外注册“修饰键+Esc”用来取消，注册不上（如 Ctrl+Alt+Esc 已被占用）就没有取消；键名按美式布局（`VK_OEM_3`），别的布局上可能是另一个键 |
+| `stagetabs.go` | `syncAltTab`、`shareTabs`/`tabsHere`、`userMonitor`、`tabKey`、`stagesOf`、`tabOrder` | Alt+Tab 切换舞台（`settings.AltTab`，默认关）。`winapi.HookAltTab` 吞掉 Tab 后 `post` 到 `tabKey`，由 `switcher.go` 显示和收尾。顺序：正在去的舞台、正离开的、`stage.Recent`、其余按侧边栏 | 该显示器没有别的舞台、没有侧边栏或概览开着时，`tabsHere` 返回假，Alt+Tab 仍归 Windows（它在钩子线程里跑，只读 `tabsShared`）；Ctrl+Alt+Tab 永远归 Windows |
+| `switcher.go` | `choice`/`choiceItem`、`openChoice`/`stepChoice`/`pollChoice`/`finishChoice`/`endChoice`、`stageSet`、`switcher`、`showSwitcher`、`switcherDelay`/`switcherLinger` | 屏幕中央的切换面板，舞台和窗口共用。`poll` 里的 `pollChoice` 发现按键松开就走 `actPick`（舞台）或 `actFront`（窗口）；130ms 内松开不显示面板。面板布局是 `layout.go: layoutSwitcher`（一行最多 6 个，放不下先加长行再缩小）。台前窗口用 DWM 缩略图（`pictureOf`），其他舞台用卡片的静帧（`windowStill`） | 收起时先画成空的、点击穿透，`switcherLinger` 后才隐藏，否则下次显示会闪出上一次的画面；缩略图盖在 MyGo 内容之上，收起时先注销 |
 | `naming.go` | `namer`、`App.askName`、`setName` | 给一组应用起名的小窗口，回车保存、Esc 取消、留空去掉名字；关掉后焦点还给原来的窗口。卡片上的名字由 `stripview.go` 的 `nameTag` 画 | 名字的规则在 `stage/names.go` |
 | `opening.go` | `sighting`、`opensOn`、`noteWindows`、`openOnStages`、`withApps`、`App.seen`/`App.away` | 新打开的窗口去哪。默认占用舞台（`settleForeground`）；`settings.JoinStage` 打开时加入当前舞台，`OwnStage` 里的应用除外，随从应用走自己的规则（`stage.Coming`）。新窗口 = 第一次列出的窗口：`refresh` 里 `noteWindows` 记下，`settleForeground` 和 `windowMoved`（拖出来的浏览器标签页）先到时也问 `opensOn`。最小化或在别的虚拟桌面上的窗口记进 `away`，还原时回到原来那组，原来单独的仍然单独 | 三个入口都要问 `opensOn`，漏一个新窗口就会抢走舞台；`initStage` 要先把已有的窗口记为见过，否则启动时全堆到舞台上 |
 | `tint.go` | `dominantColor`、`hue`、`toOklch`、`tileTint`、`blank` | 列表小框的底色：`lineup.sampleTints` 每 3s（以及缩略图移动或变大小后 250ms）在 goroutine 里用 `winapi.CaptureScreen` 复制侧边栏上那块缩略图的屏幕像素（DWM 已合成好的，不让应用自己重画，不会闪），按色相直方图找主色：排除近黑、近白和灰，越鲜艳权重越大，上下 10%（标题栏、状态栏）×2.5；彩色像素不足 1.2% 视为没有主色，用默认底色。主色在 OKLCH 里定成同样的明度 0.34，白字在任何色相上都看得清；颜色变化 400ms 渐变 | 侧边栏不在屏幕上、飞行中、概览中不取色；锁屏时复制出来是纯色（`blank`），保留原来的颜色 |
@@ -190,6 +193,8 @@ stage_mgr_go/
 | `app/staged` | `AllStages`：`arrange` 把台前的卡片列在槽位里、切换不动卡片、开关来回；离场卡片在可视区外时 `reveal` 滚过去；台前卡片点击无反应、菜单里没有切换、只能排序；半透明与灰度的像素 |
 | `app/set` | 跨应用卡片的窗口顺序 |
 | `app/opening`、`app/naming` | 新窗口加入舞台与各种例外、还原的窗口回到原组；名字的显示、输入、去掉，移到新舞台时名字留给其他应用 |
+| `app/stagekeys` | 下一个 / 上一个窗口的选取（首尾相接、从舞台外按下）、列表开或关时连按都能轮到每个窗口；按键名与反向键、设置里录入按键 |
+| `app/stagetabs` | Alt+Tab 的顺序、前进 / 后退 / 取消、途中关掉的卡片跳过、舞台为空时、何时留给 Windows；切换面板的布局、松开按键后切到选中的窗口 |
 | `app/corner` | 触发角几何、靠近程度、点击开概览 |
 | `app/flights` | `around` 给被拖窗口让出的“洞” |
 | `app/phases` | 显式状态机的迁移表：`trip` 与 `overview` 的合法路线、拒绝的迁移，`hold` 只能由持有者释放，`minimizeStep` |
@@ -202,7 +207,7 @@ stage_mgr_go/
 ## 容易踩的坑
 
 - 主线程不能做可能阻塞的事（`PrintWindow`、等待别的进程、长循环）。看门狗会在 5 秒后直接动手。
-- 不要用锁“修”并发：后台结果用 `post`/`after` 回主线程；例外是 Win+Tab 的低级键盘钩子线程和最小化按钮的低级鼠标钩子线程。
+- 不要用锁“修”并发：后台结果用 `post`/`after` 回主线程；例外是 Win+Tab、Alt+Tab 的低级键盘钩子线程和最小化按钮的低级鼠标钩子线程。
 - 隐藏窗口一律走 `parking.Service`，不要自己 `SetWindowPos` 移出桌面，否则崩溃后窗口回不来。
 - 坐标：系统侧物理像素，MyGo 窗口内 DIP，换算只在 `strip.toScreen`、`mon.Scale()` 一类地方。
 - 整屏动画用 `pacer`；飞行层空了以后要留 2 秒（`layerLinger`），不要在动画进行中显示整屏窗口。

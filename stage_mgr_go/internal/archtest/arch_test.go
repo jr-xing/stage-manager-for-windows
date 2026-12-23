@@ -165,7 +165,7 @@ func TestWordsGoThroughI18n(t *testing.T) {
 // to clear.
 func TestHooksSyncTogether(t *testing.T) {
 	// installers are the winapi functions that take a hook.
-	installers := regexp.MustCompile(`^Hook(WinTab|WinDesktop|MinButton)$`)
+	installers := regexp.MustCompile(`^Hook(WinTab|AltTab|WinDesktop|MinButton)$`)
 	synced := map[string]bool{}    // sync* methods syncHooks calls, anywhere.
 	syncers := map[string]string{} // sync* method -> where it is declared.
 	for _, f := range sources(t) {
@@ -198,7 +198,8 @@ func TestHooksSyncTogether(t *testing.T) {
 				if !ok {
 					return true
 				}
-				if isCall(call, "winapi", "") && installers.MatchString(sel.Sel.Name) {
+				hotKey := exprText(call.Fun) == "mygo.GlobalShortcut.Register"
+				if hotKey || isCall(call, "winapi", sel.Sel.Name) && installers.MatchString(sel.Sel.Name) {
 					touchesHooks = true
 					if !strings.HasPrefix(fn.Name.Name, "sync") {
 						t.Errorf("%s: %s installs a hook; install it in a sync* method called by syncHooks", f.pos(call), fn.Name.Name)

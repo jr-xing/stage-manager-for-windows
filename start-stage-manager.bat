@@ -13,6 +13,17 @@ set "OUT=build\windows-amd64\StageManagerForWindows.exe"
 set "TASKLIST=%SystemRoot%\System32\tasklist.exe"
 set "FIND=%SystemRoot%\System32\find.exe"
 
+rem A window opened before Go was installed does not have it on its PATH.
+rem Look where its installer puts it, before the running instance is stopped.
+"%SystemRoot%\System32\where.exe" go >nul 2>&1
+if errorlevel 1 set "PATH=%PATH%;%ProgramFiles%\Go\bin"
+"%SystemRoot%\System32\where.exe" go >nul 2>&1
+if errorlevel 1 (
+    echo Go was not found. Install it from https://go.dev/dl/ and run this again.
+    pause
+    exit /b 1
+)
+
 rem An instance is already running: ask it to quit first so parked windows go home.
 "%TASKLIST%" /fi "imagename eq StageManagerForWindows.exe" /fo csv 2>nul | "%FIND%" /i "StageManagerForWindows.exe" >nul
 if not errorlevel 1 (

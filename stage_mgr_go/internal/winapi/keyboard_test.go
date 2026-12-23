@@ -291,7 +291,7 @@ func TestWinDesktopDoesNotChangeWinTabState(t *testing.T) {
 }
 
 // TestHooksUnhookOnce: each low-level hook removed twice stops at once,
-// leaves no callback behind, and can be installed again. All three start
+// leaves no callback behind, and can be installed again. All of them start
 // and stop through runHook; one that did on its own once posted its quit
 // to whatever thread had its id by the second call.
 func TestHooksUnhookOnce(t *testing.T) {
@@ -301,6 +301,9 @@ func TestHooksUnhookOnce(t *testing.T) {
 		armed   func() bool
 	}{
 		{"Win+Tab", func() (func(), error) { return HookWinTab(func() {}) }, func() bool { return winTab.fn.Load() != nil }},
+		{"Alt+Tab", func() (func(), error) {
+			return HookAltTab(func() bool { return false }, func(AltTabKey) {})
+		}, func() bool { return altTab.fn.Load() != nil || altTab.want.Load() != nil }},
 		{"Win+D", func() (func(), error) { return HookWinDesktop(func() {}) }, func() bool { return winDesktop.fn.Load() != nil }},
 		{"minimize button", func() (func(), error) {
 			return HookMinButton(func(HWND) bool { return false }, func(HWND) {})

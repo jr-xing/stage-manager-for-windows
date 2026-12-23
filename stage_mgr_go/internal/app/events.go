@@ -33,15 +33,19 @@ func (a *App) hookEvents() {
 
 // syncHooks installs or releases the keyboard and mouse hooks that take
 // shortcuts and clicks from Windows (Win+D/Win+M, the minimize button,
-// Win+Tab), each as the settings, the displays and quitting ask. Whether a
-// hook is wanted depends on all three, so it runs after any of them
-// changes: from syncDisplays, which applySettings and every change of the
-// displays go through, and from shutdown. It is the only caller of the
-// sync* functions of the hooks (TestHooksSyncTogether).
+// Win+Tab, Alt+Tab), and the stage's hot keys (stagekeys.go), each as the
+// settings, the displays and quitting ask. Whether a hook is wanted depends
+// on all three, so it runs after any of them changes: from syncDisplays,
+// which applySettings and every change of the displays go through, and from
+// shutdown. It is the only caller of the sync* functions of the hooks
+// (TestHooksSyncTogether).
 func (a *App) syncHooks() {
 	a.syncWinDesktop()
 	a.syncMinButton()
 	a.syncWinTab()
+	a.syncAltTab()
+	a.syncStageKeys()
+	a.syncStageEscape()
 }
 
 // Give the native shortcuts back whenever stages are not being hidden or
@@ -766,6 +770,7 @@ func (a *App) poll() {
 	cur := winapi.Cursor()
 	now := time.Now()
 	a.watchTaskbar(cur)
+	a.pollChoice()
 	for _, d := range a.displays {
 		if d.strip != nil {
 			d.strip.poll(cur, now)

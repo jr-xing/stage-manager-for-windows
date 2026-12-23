@@ -155,6 +155,16 @@ type Settings struct {
 	// display the user is in. It is on unless turned off, settings from
 	// before it included, as Load starts from Default.
 	WinTab bool `json:"winTab"`
+	// AltTab takes Alt+Tab from Windows' switcher, which lists every window,
+	// to go through the stages instead. It is off unless turned on: Alt+Tab
+	// is in every user's fingers.
+	AltTab bool `json:"altTab"`
+	// StageKeys takes StageKey, and it with Shift to go back, to go through
+	// the windows on the stage, and only those. It is on unless turned off,
+	// settings from before it included.
+	StageKeys bool `json:"stageKeys"`
+	// StageKey is that key, as "Alt+`" (DefaultStageKey).
+	StageKey string `json:"stageKey"`
 	// Accent is the color the overview's buttons take under the pointer:
 	// AccentDefault, the blue of the overview's ring; AccentNone, which
 	// keeps the borders they had; or a color, as "#rrggbb".
@@ -222,6 +232,10 @@ type Settings struct {
 	Language i18n.Lang `json:"language,omitempty"`
 }
 
+// DefaultStageKey is the key above Tab with Alt, as macOS has it with
+// Command.
+const DefaultStageKey = "Alt+`"
+
 // DefaultTilt turns the cards as far as the macOS strip does.
 const DefaultTilt = 6
 
@@ -266,6 +280,8 @@ func Default() Settings {
 		PanelBlur:          16,
 		CornerWidth:        MinCornerWidth,
 		WinTab:             true,
+		StageKeys:          true,
+		StageKey:           DefaultStageKey,
 		Accent:             AccentDefault,
 		Quality:            Low,
 		LightFlights:       true,
@@ -355,6 +371,9 @@ func (s Settings) Normalize() Settings {
 		s.StagedGray = Default().StagedGray
 	}
 	s.StagedGray = math.Round(min(max(s.StagedGray, 0), 1)*100) / 100
+	if s.StageKey = strings.TrimSpace(s.StageKey); s.StageKey == "" {
+		s.StageKey = DefaultStageKey
+	}
 	s.Accent = accent(s.Accent)
 	if !i18n.Known(s.Language) {
 		s.Language = i18n.Auto

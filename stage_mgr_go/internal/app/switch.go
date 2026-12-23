@@ -39,6 +39,7 @@ func (a *App) busy() bool { return a.hold != holdNone }
 // any.
 func (a *App) take(h hold, r *switchRequest) {
 	a.hold, a.running = h, r
+	a.shareTabs()
 }
 
 // letGo frees the stages once what held them, h, is over. One that never
@@ -49,6 +50,7 @@ func (a *App) letGo(h hold) {
 		return
 	}
 	a.hold, a.running = holdNone, nil
+	a.shareTabs()
 }
 
 // switchStage makes next the apps on a display's stage. The windows
@@ -59,6 +61,11 @@ func (a *App) letGo(h hold) {
 // animation of its own: the leaving windows fade where they are, under
 // it, rather than fly over it, and their cards slide into the strip.
 func (a *App) switchStage(d *display, next []string, focus winapi.HWND, activate, followed bool) {
+	// A card clicked, or a window gone to, while the switcher shows is the
+	// choice.
+	if a.choice != nil && a.choice.d == d {
+		a.endChoice()
+	}
 	a.start(&switchRequest{d: d, next: next, focus: focus, activate: activate, followed: followed})
 }
 
@@ -603,4 +610,5 @@ func (a *App) arrange(d *display, groups []*group, now time.Time) {
 			d.onStage = append(d.onStage, g)
 		}
 	}
+	a.shareTabs()
 }

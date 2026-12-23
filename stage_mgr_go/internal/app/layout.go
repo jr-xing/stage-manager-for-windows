@@ -619,6 +619,59 @@ func layoutLineup(n int, width, height float32, right bool) lineupLayout {
 	return l
 }
 
+// A tile of the switcher (switcher.go): the most it is wide, how tall that
+// makes its picture, and what is around that.
+const (
+	switcherCell    = 232
+	switcherPic     = 0.62
+	switcherPad     = 12
+	switcherCaption = 34
+	switcherIcon    = 16
+	switcherGap     = 4
+	switcherMargin  = 14
+	// switcherRow is how many tiles go in a row before a second begins: more
+	// are a long way for the eye, though there is room.
+	switcherRow = 6
+)
+
+// switcherLayout is where the tiles of the switcher go in its panel, w by h
+// DIPs.
+type switcherLayout struct {
+	cells []ui.Rect
+	w, h  float32
+}
+
+// layoutSwitcher lays out n tiles in rows, the last centered, in a panel of
+// maxW by maxH at most. With too many to fit, rows grow longer first, and
+// then the tiles smaller.
+func layoutSwitcher(n int, maxW, maxH float32) switcherLayout {
+	if n <= 0 {
+		return switcherLayout{}
+	}
+	cols, cw, ch := 1, float32(switcherCell), float32(0)
+	for ; ; cw -= 8 {
+		ch = (cw-2*switcherPad)*switcherPic + switcherPad + switcherCaption
+		most := max(int((maxW-2*switcherMargin+switcherGap)/(cw+switcherGap)), 1)
+		tall := max(int((maxH-2*switcherMargin+switcherGap)/(ch+switcherGap)), 1)
+		cols = min(max((n+tall-1)/tall, min(switcherRow, n)), most)
+		if (n+cols-1)/cols <= tall || cw <= 72 {
+			break
+		}
+	}
+	rows := (n + cols - 1) / cols
+	span := func(k int, size float32) float32 { return float32(k)*(size+switcherGap) - switcherGap }
+	l := switcherLayout{w: span(cols, cw) + 2*switcherMargin, h: span(rows, ch) + 2*switcherMargin}
+	for i := range n {
+		in := cols
+		if i/cols == rows-1 {
+			in = n - (rows-1)*cols
+		}
+		x := (l.w - span(in, cw)) / 2
+		l.cells = append(l.cells, ui.Rect{X: x + float32(i%cols)*(cw+switcherGap), Y: switcherMargin + float32(i/cols)*(ch+switcherGap), W: cw, H: ch})
+	}
+	return l
+}
+
 // fitIn is the largest rectangle of the given aspect, width over height,
 // centered in area.
 func fitIn(area ui.Rect, aspect float64) ui.Rect {
