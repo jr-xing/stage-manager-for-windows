@@ -415,9 +415,9 @@ func TestSnapshots(t *testing.T) {
 	}
 	sw.s.JoinStage, sw.s.OwnStage = false, nil
 	// Another program has the key that goes through the stage's windows.
-	sw.tab, a.stageKeyLost = 2, true
+	sw.tab, a.hotKeys[windowsKey].lost = 2, true
 	shoot("settings-key-taken.png", sw.view, 760, 700, nil)
-	a.stageKeyLost = false
+	a.hotKeys[windowsKey].lost = false
 	a.settings.Language = i18n.SimplifiedChinese
 	sw.tab = 1
 	shoot("settings-wide.png", sw.view, 1100, 600, nil)

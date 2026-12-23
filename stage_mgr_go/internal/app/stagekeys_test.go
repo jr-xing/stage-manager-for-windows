@@ -112,27 +112,71 @@ func TestKeyField(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		if !sw.keying || !a.stageKeyOff || !tt.HasText(a.tr().PressKey) {
+		if sw.keying != windowsKey || !a.keying || !tt.HasText(a.tr().PressKey) {
 			t.Fatal("not waiting for a key once clicked")
 		}
 	}
 	press()
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if sw.keying || a.stageKeyOff || sw.s.StageKey != settings.DefaultStageKey {
+	if sw.keying != noKey || a.keying || sw.s.StageKey != settings.DefaultStageKey {
 		t.Fatalf("after Escape: waiting %v, key %q", sw.keying, sw.s.StageKey)
 	}
 	press()
 	tt.ClickAt(400, 990)
 	tt.Frame()
-	if sw.keying || a.stageKeyOff {
+	if sw.keying != noKey || a.keying {
 		t.Fatal("still waiting after a click elsewhere")
 	}
 	press()
 	// One that would take plain typing is not a key.
 	tt.Key(ui.Shift, ui.KeyA)
 	tt.Frame()
-	if !sw.keying {
+	if sw.keying != windowsKey {
 		t.Fatal("stopped waiting at Shift+A")
+	}
+}
+
+// Given the other's key, or it with Shift, the two trade, Alt+Tab among them;
+// given one of its own, the other keeps its key.
+func TestGiveKey(t *testing.T) {
+	for _, c := range []struct {
+		k               keyAction
+		press           string
+		windows, stages string
+	}{
+		{windowsKey, "Alt+Tab", "Alt+Tab", "Alt+`"},
+		{stagesKey, "Alt+Shift+`", "Alt+Tab", "Alt+Shift+`"},
+		{windowsKey, "F8", "F8", "Alt+Tab"},
+		{stagesKey, "Ctrl+Alt+W", "Alt+`", "Ctrl+Alt+W"},
+		{windowsKey, "Alt+`", "Alt+`", "Alt+Tab"},
+	} {
+		s := settings.Default()
+		giveKey(&s, c.k, c.press)
+		if s.StageKey != c.windows || s.StagesKey != c.stages {
+			t.Errorf("%v given %s: windows %q, stages %q", c.k, c.press, s.StageKey, s.StagesKey)
+		}
+	}
+}
+
+// Alt+Tab goes through what the settings have it go through, where there is
+// something to go to, and is Windows' otherwise.
+func TestAltTabDoesEither(t *testing.T) {
+	a, d, _ := testTabs(t, false)
+	shared := func() bool { a.shareTabs(); return (*a.tabsShared.Load())[d.mon.Handle] }
+	if a.tabAction() != stagesKey || !shared() {
+		t.Fatalf("stages: %v, taken %v", a.tabAction(), shared())
+	}
+	a.settings.StageKey, a.settings.StagesKey = settings.AltTab, settings.DefaultStageKey
+	if a.tabAction() != windowsKey || shared() {
+		t.Fatalf("one window on the stage: %v, taken %v", a.tabAction(), shared())
+	}
+	d.onStage[0].windows = append(d.onStage[0].windows, catalog.Window{HWND: 99})
+	if !shared() {
+		t.Fatal("two windows on the stage, and Alt+Tab is Windows'")
+	}
+	a.settings.StageKeys = false
+	if a.tabAction() != noKey || shared() {
+		t.Fatalf("turned off: %v, taken %v", a.tabAction(), shared())
 	}
 }

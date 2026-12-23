@@ -7,61 +7,135 @@ import (
 	"strings"
 
 	"github.com/e1roy/stage_manager_for_windows/internal/catalog"
+	"github.com/e1roy/stage_manager_for_windows/internal/settings"
 	"github.com/e1roy/stage_manager_for_windows/internal/winapi"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
-// syncStageKeys takes the key that goes through the windows of the stage
-// (settings.StageKey), and it with Shift to go back, while the settings ask
-// for them and there is a stage to go through, and gives them back otherwise.
-// Alt+Tab lists every window there is, those parked in the strips among them;
-// these stay on the stage, as Command+` on macOS stays in an app. They are
-// plain hot keys rather than a hook as Win+Tab's: the shell does not keep
-// them for itself, and Windows lets the program a hot key goes to change
-// the foreground.
+// keyAction is what one of the keys of the settings does.
+type keyAction uint8
+
+const (
+	noKey      keyAction = iota
+	windowsKey           // goes through the windows of the stage
+	stagesKey            // goes through the stages of the display
+)
+
+// other is the action a key would clash with.
+func (k keyAction) other() keyAction { return windowsKey + stagesKey - k }
+
+// keySetting is where the settings keep the key of an action, and whether
+// it is on.
+func keySetting(s *settings.Settings, k keyAction) (key *string, on *bool) {
+	if k == stagesKey {
+		return &s.StagesKey, &s.SwitchStages
+	}
+	return &s.StageKey, &s.StageKeys
+}
+
+// giveKey gives an action a key. Should the other action have it, or it with
+// Shift, the two trade keys: the one just asked for wins, and neither is
+// left without.
+func giveKey(s *settings.Settings, k keyAction, name string) {
+	mine, _ := keySetting(s, k)
+	theirs, _ := keySetting(s, k.other())
+	if withShift(name) == withShift(*theirs) {
+		*theirs = *mine
+	}
+	*mine = name
+}
+
+// hotKey is the key of an action while it is taken, "" otherwise. lost is
+// set while another program has the one asked for.
+type hotKey struct {
+	key  string
+	lost bool
+}
+
+// wantedKey is the key an action asks for now, "" for none: while the
+// settings turn it on and there is a stage to go through. None is asked for
+// while the settings wait for one to be pressed.
+func (a *App) wantedKey(k keyAction) string {
+	key, on := keySetting(&a.settings, k)
+	if !*on || a.keying || a.quitting || !slices.ContainsFunc(a.displays, a.managed) {
+		return ""
+	}
+	return *key
+}
+
+// syncStageKeys takes the keys that go through the windows of the stage and
+// through the stages, and each with Shift to go back, while they are asked
+// for, and gives them back otherwise. They are plain hot keys rather than a
+// hook as Win+Tab's: the shell does not keep them for itself, and Windows
+// lets the program a hot key goes to change the foreground. Alt+Tab, which it
+// does keep, is left to syncAltTab.
 func (a *App) syncStageKeys() {
-	want := ""
-	if a.settings.StageKeys && !a.stageKeyOff && !a.quitting && slices.ContainsFunc(a.displays, a.managed) {
-		want = a.settings.StageKey
+	var want [len(a.hotKeys)]string
+	// All that go are given back first, as the two may trade keys.
+	for _, k := range []keyAction{windowsKey, stagesKey} {
+		h := &a.hotKeys[k]
+		if want[k] = a.wantedKey(k); want[k] == settings.AltTab {
+			want[k] = ""
+		}
+		if want[k] == h.key {
+			h.lost = false
+		} else if h.key != "" {
+			mygo.GlobalShortcut.Unregister(h.key)
+			mygo.GlobalShortcut.Unregister(withShift(h.key))
+			h.key = ""
+		}
 	}
-	if want == a.stageKey {
-		a.stageKeyLost = false
-		return
-	}
-	if a.stageKey != "" {
-		mygo.GlobalShortcut.Unregister(a.stageKey)
-		mygo.GlobalShortcut.Unregister(withShift(a.stageKey))
-		a.stageKey = ""
-	}
-	if want == "" {
-		a.stageKeyLost = false
-		return
-	}
-	// Another program may have the keys already. The settings say so, and the
-	// next sync tries again.
-	if err := mygo.GlobalShortcut.Register(want, func() { a.nextWindow(false) }); err != nil {
-		log.Println("stagebar: taking "+want+":", err)
-		a.stageKeyLost = true
-		return
-	}
-	a.stageKey, a.stageKeyLost = want, false
-	// A key that has Shift in it already leaves none to go back with.
-	if back := withShift(want); back != want {
-		if err := mygo.GlobalShortcut.Register(back, func() { a.nextWindow(true) }); err != nil {
-			log.Println("stagebar: taking "+back+":", err)
+	for _, k := range []keyAction{windowsKey, stagesKey} {
+		h, key := &a.hotKeys[k], want[k]
+		if key == h.key {
+			h.lost = false
+			continue
+		}
+		// Another program may have the keys already. The settings say so,
+		// and the next sync tries again.
+		if err := mygo.GlobalShortcut.Register(key, func() { a.pressKey(k, key, false) }); err != nil {
+			log.Println("stagebar: taking "+key+":", err)
+			h.lost = true
+			continue
+		}
+		h.key, h.lost = key, false
+		// A key that has Shift in it already leaves none to go back with.
+		if back := withShift(key); back != key {
+			if err := mygo.GlobalShortcut.Register(back, func() { a.pressKey(k, key, true) }); err != nil {
+				log.Println("stagebar: taking "+back+":", err)
+			}
 		}
 	}
 }
 
-// syncStageEscape takes Escape with what is held of the key that goes through
-// the windows, for as long as there is a choice to leave: Alt+Escape is a key
+// pressKey carries out a hot key.
+func (a *App) pressKey(k keyAction, key string, back bool) {
+	// Each press is masked, as a choice may end with any of them: Alt let go
+	// of alone would open a menu.
+	winapi.MaskAlt()
+	a.goThrough(k, key, back)
+}
+
+// goThrough moves on, or back, by one of what an action goes through. key is
+// the one pressed for it.
+func (a *App) goThrough(k keyAction, key string, back bool) {
+	switch k {
+	case windowsKey:
+		a.nextWindow(key, back)
+	case stagesKey:
+		a.nextStage(key, back)
+	}
+}
+
+// syncStageEscape takes Escape with what is held of the key that opened the
+// switcher, for as long as there is a choice to leave: Alt+Escape is a key
 // of Windows' own, which sends the window in front to the back. With Alt+Tab
 // the hook takes it.
 func (a *App) syncStageEscape() {
 	want := ""
-	if a.choice != nil && !a.choice.stages && a.stageKey != "" {
-		want = a.stageKey[:keyAt(a.stageKey)] + "Escape"
+	if a.choice != nil && a.choice.hotKey() {
+		want = a.choice.key[:keyAt(a.choice.key)] + "Escape"
 	}
 	if want == a.stageEscape {
 		return
@@ -74,7 +148,7 @@ func (a *App) syncStageEscape() {
 		return
 	}
 	if err := mygo.GlobalShortcut.Register(want, a.endChoice); err != nil {
-		// Letting go goes to the window chosen, then, and nothing else.
+		// Letting go goes to the one chosen, then, and nothing else.
 		debugf("stage key: taking %s: %v", want, err)
 		return
 	}
@@ -108,7 +182,8 @@ func withShift(key string) string {
 
 // keyNames are the keys that may go with Ctrl, Alt or Win as a key of the
 // settings, besides letters, digits and F1 to F12, as MyGo's accelerators
-// call them. Tab, Escape and Enter are left out: windows live on them.
+// call them. Tab, Escape and Enter are left out: windows live on them. Alt+Tab
+// may be one all the same, which the hook tells of (tabKey).
 var keyNames = map[ui.Key]string{
 	ui.KeySpace: "Space", ui.KeyInsert: "Insert", ui.KeyDelete: "Delete", ui.KeyBackspace: "Backspace",
 	ui.KeyHome: "Home", ui.KeyEnd: "End", ui.KeyPageUp: "PageUp", ui.KeyPageDown: "PageDown",
@@ -150,15 +225,13 @@ func keyName(mods ui.Modifiers, key ui.Key) string {
 // nextWindow chooses the window after the one the user is in, or before it,
 // of those on the stage of the display they are on: it comes forward as the
 // keys are let go of (switcher.go), or at once for a key with none to hold.
-func (a *App) nextWindow(back bool) {
+func (a *App) nextWindow(key string, back bool) {
 	// While windows fly or are spread out, the stage is not settled: the
 	// switch activates a window of its own as it ends.
 	if !a.ready || a.busy() || len(a.minimizing) > 0 {
 		debugf("stage key: not now, hold=%v", a.hold)
 		return
 	}
-	// Each press is masked, as the choice may end with any of them.
-	winapi.MaskAlt()
 	if a.choice != nil && !a.choice.stages {
 		a.stepChoice(back)
 		return
@@ -176,13 +249,13 @@ func (a *App) nextWindow(back bool) {
 		return
 	}
 	debugf("stage key: %x %q of %d", w.HWND, w.Title, len(ws))
-	held := modsHeld(a.stageKey)
+	held := modsHeld(key)
 	if held == nil || !held() {
 		// Nothing is held to choose with, or no longer.
 		a.bringForward(w)
 		return
 	}
-	ch := &choice{d: d, held: held}
+	ch := &choice{d: d, key: key, held: held}
 	for i, x := range ws {
 		ch.items = append(ch.items, choiceItem{h: x.HWND})
 		if x.HWND == w.HWND {

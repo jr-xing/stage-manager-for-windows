@@ -67,7 +67,7 @@ stage_mgr_go/
       monitor.go      显示器枚举与几何、Scale()
       hooks.go        WinEvent 事件常量与 HookWinEvents
       keyboard.go     Win+Tab 低级键盘钩子（独立线程，只 post 回主线程；回调会被自己注入的按键重入，状态只用原子变量、不加锁，有单测）
-      alttab.go       Alt+Tab 低级键盘钩子（设置 `AltTab` 打开时装）：同样只用原子变量；只吞 Tab 和选择中的 Esc，Alt 永远放行；松开 Alt 不由钩子报告，主线程用 `AltDown` 轮询
+      alttab.go       Alt+Tab 低级键盘钩子（设置里有哪个动作的按键是 Alt+Tab 时才装，录入按键期间也装）：同样只用原子变量；只吞 Tab 和选择中的 Esc，Alt 永远放行；松开 Alt 不由钩子报告，主线程用 `ModsDown` 轮询
       minbutton.go    最小化按钮的低级鼠标钩子（独立线程，按下时用 WM_NCHITTEST 问是不是 HTMINBUTTON，是台前窗口就吞掉这次点击、只 post 回主线程）；也截任务栏上台前窗口的按钮（`SetTaskbarTargets`，按钮位置由 `app/peek.go: aimTaskbar` 用 UI Automation 提前列出）
       capture.go      PrintWindow 静帧、`CaptureScreen`（读 DWM 合成后的屏幕，舞台窗口列表取色用）；thumbnail.go 是 DWM 缩略图（自绘阴影、peek）
       taskbar.go      任务栏按钮（peek 用）；taskbarcorner.go 是 WindowsBuild / TaskbarCornerFree / IsTaskbar
@@ -94,9 +94,9 @@ stage_mgr_go/
       iconfit.go      裁掉图标四周透明边
       peek.go         任务栏缩略图 peek 时临时放回被停放的窗口
       lineup.go       舞台窗口列表：舞台有多个窗口时在侧边栏顶部列出它们的 DWM 实时缩略图（不用 PrintWindow），指针下的小框按 `lineupLift` 放大、缩略图同步；点击移到最前、悬停关闭、右键收进侧边栏；开关是 `StageList`
-      stagekeys.go    在舞台的窗口之间切换的按键（`StageKeys` 开关，默认开；`StageKey` 按键，默认 Alt+`，加 Shift 反向，设置里点一下即可重录）：用 `mygo.GlobalShortcut`（RegisterHotKey），不是钩子；按舞台窗口列表的顺序走，不按 z 序（每按一次 z 序都会变，只会在前两个之间来回）
-      stagetabs.go    用 Alt+Tab 切换舞台（`AltTab`，默认关）：钩子、哪些显示器归我们、顺序（上一个舞台在前，`tabOrder`）
-      switcher.go     屏幕中央的切换面板，Alt+Tab（舞台）和 Alt+`（舞台上的窗口）共用：按住时逐个移动，松开才切换（`choice`，松开靠 `poll` 轮询按键），130ms 内松开不显示面板；舞台上的窗口用 DWM 实时缩略图，其他舞台用静帧
+      stagekeys.go    两个动作的按键（`keyAction`）：切换舞台上的窗口（`StageKeys` 开关，默认开；`StageKey`，默认 Alt+`）和切换舞台（`SwitchStages` 开关，默认关；`StagesKey`，默认 Alt+Tab），加 Shift 反向，设置里点一下即可重录，录成对方的按键就互换（`giveKey`）；用 `mygo.GlobalShortcut`（RegisterHotKey），只有 Alt+Tab 走钩子；窗口按舞台窗口列表的顺序走，不按 z 序（每按一次 z 序都会变，只会在前两个之间来回）
+      stagetabs.go    Alt+Tab 的钩子（归哪个动作 `tabAction`、哪些显示器归我们 `shareTabs`）和切换舞台（`nextStage`，上一个舞台在前，`tabOrder`）
+      switcher.go     屏幕中央的切换面板，切换舞台和切换舞台上的窗口共用：按住时逐个移动，松开才切换（`choice`，松开靠 `poll` 轮询按键），130ms 内松开不显示面板；舞台上的窗口用 DWM 实时缩略图，其他舞台用静帧
       naming.go       给舞台起名的小窗口（侧边栏不抢焦点，不能直接在卡片上输入）；名字存在 `stage.Display` 里（`stage/names.go`），由 `stripview.go: nameTag` 画在卡片上沿，只在内存里，和分组一样重启后不保留
       tint.go         舞台窗口列表小框的底色：从屏幕上该窗口的缩略图取色，排除黑/白/灰后按色相直方图找主色，标题栏/状态栏一带加权，再在 OKLCH 里压成同样深的底色（纯逻辑，有单测）
       overview.go     “所有窗口”概览（类 Mission Control）：侧边栏底部按钮打开，铺开本显示器所有窗口，点选切换舞台；Win+Tab 时每个显示器各开一个（与 Windows 任务视图一致），任意一个收起时全部收起

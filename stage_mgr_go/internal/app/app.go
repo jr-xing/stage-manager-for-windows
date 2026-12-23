@@ -223,18 +223,18 @@ type App struct {
 	// unhookWinTab gives Win+Tab back to Task View, while the overview
 	// has it (events.go).
 	unhookWinTab func()
-	// stageKey is the key that goes through the stage's windows while it is
-	// taken, and "" otherwise (stagekeys.go); stageKeyLost is set while
-	// another program has the one asked for. stageKeyOff gives it back while
-	// the settings wait for another to be pressed.
-	stageKey     string
-	stageKeyLost bool
-	stageKeyOff  bool
-	// stageEscape is the key that leaves the choice of a window, while
-	// there is one to leave.
+	// hotKeys are the keys taken that go through the stage's windows and the
+	// stages, by keyAction (stagekeys.go). keying gives them back while the
+	// settings wait for another to be pressed, in the window keyingAt, which
+	// the hook of Alt+Tab reads on its own thread.
+	hotKeys  [stagesKey + 1]hotKey
+	keying   bool
+	keyingAt atomic.Uintptr
+	// stageEscape is the key that leaves the switcher, while there is a
+	// choice to leave.
 	stageEscape string
 	// unhookAltTab gives Alt+Tab back to Windows' switcher, and tabsShared is
-	// the displays it has stages to choose from on, for the hook's thread
+	// the displays it has something to go to on, for the hook's thread
 	// (stagetabs.go).
 	unhookAltTab func()
 	tabsShared   atomic.Pointer[map[winapi.HMONITOR]bool]

@@ -233,12 +233,21 @@ func TestStageKeys(t *testing.T) {
 	}
 	// Alt+Tab is taken only once asked for, and the key is never blank.
 	os.WriteFile(path, []byte(`{"stageKey": " "}`), 0o644)
-	if s := NewStore(dir).Load(); s.AltTab || s.StageKey != DefaultStageKey {
-		t.Fatalf("altTab %v, stageKey %q", s.AltTab, s.StageKey)
+	if s := NewStore(dir).Load(); s.SwitchStages || s.StageKey != DefaultStageKey || s.StagesKey != AltTab {
+		t.Fatalf("switchStages %v, stageKey %q, stagesKey %q", s.SwitchStages, s.StageKey, s.StagesKey)
 	}
 	os.WriteFile(path, []byte(`{"altTab": true, "stageKey": "Ctrl+Alt+W"}`), 0o644)
-	if s := NewStore(dir).Load(); !s.AltTab || s.StageKey != "Ctrl+Alt+W" {
-		t.Fatalf("altTab %v, stageKey %q", s.AltTab, s.StageKey)
+	if s := NewStore(dir).Load(); !s.SwitchStages || s.StageKey != "Ctrl+Alt+W" || s.StagesKey != AltTab {
+		t.Fatalf("switchStages %v, stageKey %q, stagesKey %q", s.SwitchStages, s.StageKey, s.StagesKey)
+	}
+	// Each may have the other's key, though not both the same.
+	os.WriteFile(path, []byte(`{"stageKey": "Alt+Tab", "stagesKey": "Alt+`+"`"+`"}`), 0o644)
+	if s := NewStore(dir).Load(); s.StageKey != AltTab || s.StagesKey != DefaultStageKey {
+		t.Fatalf("swapped: stageKey %q, stagesKey %q", s.StageKey, s.StagesKey)
+	}
+	os.WriteFile(path, []byte(`{"stageKey": "Alt+Tab"}`), 0o644)
+	if s := NewStore(dir).Load(); s.StageKey != DefaultStageKey || s.StagesKey != AltTab {
+		t.Fatalf("both the same: stageKey %q, stagesKey %q", s.StageKey, s.StagesKey)
 	}
 }
 

@@ -90,12 +90,12 @@ var en = Strings{
 	MinimizeToStrip:     "Minimize sends the stage to the sidebar",
 	MinimizeToStripDesc: "Minimizing a window on the stage sends the apps on the stage to the sidebar and brings back the previous stage. When off, the window goes to the taskbar as usual, and the previous stage comes back only when no other window is left on the stage.",
 
-	AltTab:         "Alt+Tab switches between stages",
-	AltTabDesc:     "Hold Alt and press Tab to go through this display's stages, the previous one first; let go to switch, or press Escape to cancel. Shift goes backwards. Ctrl+Alt+Tab still lists every window.",
-	StageKeys:      "Switch between the stage's windows",
-	StageKeysDesc:  "Hold the key's modifier and press the key to go through the windows on the stage; let go to switch, or press Escape to cancel. Shift goes backwards. Windows in the sidebar are left out. Click the key to change it.",
-	StageKeysTaken: "Another program already uses %s, so it does not switch windows here. Click the key to choose another.",
-	PressKey:       "Press a key…",
+	SwitchStages:     "Switch between stages",
+	SwitchStagesDesc: "Hold the key's modifier and press the key to go through this display's stages, the previous one first; let go to switch, or press Escape to cancel. Shift goes backwards. If the key is Alt+Tab, Ctrl+Alt+Tab still lists every window. Click the key to change it.",
+	StageKeys:        "Switch between the stage's windows",
+	StageKeysDesc:    "Hold the key's modifier and press the key to go through the windows on the stage; let go to switch, or press Escape to cancel. Shift goes backwards. Windows in the sidebar are left out. Click the key to change it; Alt+Tab works too.",
+	StageKeysTaken:   "Another program already uses %s, so it does nothing here. Click the key to choose another.",
+	PressKey:         "Press a key…",
 
 	Animation:        "Animation",
 	Quality:          "Switch animation quality",

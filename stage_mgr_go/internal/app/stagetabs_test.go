@@ -14,7 +14,7 @@ func testTabs(t *testing.T, allStages bool) (*App, *display, *[]request) {
 	t.Helper()
 	var got []request
 	a := &App{settings: settings.Default(), media: newMedia(), queued: map[*display]*switchRequest{}}
-	a.settings.AllStages = allStages
+	a.settings.AllStages, a.settings.SwitchStages = allStages, true
 	a.act = func(act action, _ *display, s *set) { got = append(got, request{act, s.key}) }
 	d := newDisplay(winapi.Monitor{})
 	d.strip = &strip{a: a, d: d, shown: true, visible: true, scale: 1}

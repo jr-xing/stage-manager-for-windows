@@ -91,12 +91,12 @@ var zhHant = Strings{
 	MinimizeToStrip:     "最小化時收進側邊欄",
 	MinimizeToStripDesc: "最小化舞台上的視窗時，把舞台上的應用程式收進側邊欄，並換回上一個舞台。關閉時視窗照常最小化到工作列，舞台上沒有其他視窗了才換回上一個舞台。",
 
-	AltTab:         "用 Alt+Tab 切換舞台",
-	AltTabDesc:     "按住 Alt，按 Tab 在本顯示器的舞台之間移動，從上一個舞台開始；放開就切換過去，按 Esc 取消，加按 Shift 反向。Ctrl+Alt+Tab 仍列出所有視窗。",
-	StageKeys:      "切換舞台上的視窗",
-	StageKeysDesc:  "按住輔助按鍵（如 Alt）再按按鍵，在舞台上的視窗之間移動；放開就切換過去，按 Esc 取消，加按 Shift 反向。不包括側邊欄裡的視窗。點一下按鍵可以換成別的。",
-	StageKeysTaken: "%s 已被其他程式占用，在這裡不起作用。點一下按鍵，換一個。",
-	PressKey:       "請按下按鍵…",
+	SwitchStages:     "切換舞台",
+	SwitchStagesDesc: "按住輔助按鍵（如 Alt）再按按鍵，在本顯示器的舞台之間移動，從上一個舞台開始；放開就切換過去，按 Esc 取消，加按 Shift 反向。用 Alt+Tab 時，Ctrl+Alt+Tab 仍列出所有視窗。點一下按鍵可以換成別的。",
+	StageKeys:        "切換舞台上的視窗",
+	StageKeysDesc:    "按住輔助按鍵（如 Alt）再按按鍵，在舞台上的視窗之間移動；放開就切換過去，按 Esc 取消，加按 Shift 反向。不包括側邊欄裡的視窗。點一下按鍵可以換成別的，也可以用 Alt+Tab。",
+	StageKeysTaken:   "%s 已被其他程式占用，在這裡不起作用。點一下按鍵，換一個。",
+	PressKey:         "請按下按鍵…",
 
 	Animation:        "動畫",
 	Quality:          "切換動畫畫質",

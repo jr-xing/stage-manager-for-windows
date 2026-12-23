@@ -38,9 +38,9 @@ type settingsWindow struct {
 	notice string
 
 	widthTimer *time.Timer
-	// keying is set while the pane waits for a key to be pressed
-	// (keyField).
-	keying bool
+	// keying is the action the pane waits for a key to be pressed for, if
+	// any (keyField).
+	keying keyAction
 }
 
 func (a *App) openSettings() {
@@ -84,7 +84,7 @@ func (a *App) openSettings() {
 	}
 	sw.win.OnClosed(func() {
 		a.settingsUI = nil
-		sw.setKeying(false)
+		sw.setKeying(noKey)
 	})
 	a.settingsUI = sw
 	winapi.Activate(winapi.HWND(sw.win.NativeHandle()))
@@ -874,21 +874,8 @@ func (sw *settingsWindow) stagePane(c *ui.Context, f form, tr *i18n.Strings) {
 				sw.apply()
 			}
 		})
-		f.row(c, tr.AltTab, tr.AltTabDesc, func() {
-			if ui.Switch(c, &sw.s.AltTab).Changed() {
-				sw.apply()
-			}
-		})
-		desc = tr.StageKeysDesc
-		if sw.a.stageKeyLost {
-			desc = fmt.Sprintf(tr.StageKeysTaken, sw.s.StageKey)
-		}
-		f.row(c, tr.StageKeys, desc, func() {
-			sw.keyField(c, f.t, tr)
-			if ui.Switch(c, &sw.s.StageKeys).Changed() {
-				sw.apply()
-			}
-		})
+		sw.keyRow(c, f, tr, stagesKey, tr.SwitchStages, tr.SwitchStagesDesc)
+		sw.keyRow(c, f, tr, windowsKey, tr.StageKeys, tr.StageKeysDesc)
 	})
 	f.section(c, tr.Grouping, func() {
 		f.row(c, tr.SplitWindows, tr.SplitWindowsDesc, func() {
@@ -930,56 +917,90 @@ func (sw *settingsWindow) stagePane(c *ui.Context, f form, tr *i18n.Strings) {
 	})
 }
 
-// keyField shows the key that goes through the stage's windows, and once
-// clicked waits for another to be pressed in its place: any that may be one
-// (keyName) is taken as it goes down. Escape, or a click elsewhere, leaves
-// the key as it was. It is red while another program has the key.
-func (sw *settingsWindow) keyField(c *ui.Context, t *ui.Theme, tr *i18n.Strings) {
-	label := sw.s.StageKey
-	if sw.keying {
+// keyRow is the row of an action with a key: the key, and the switch that
+// turns it on.
+func (sw *settingsWindow) keyRow(c *ui.Context, f form, tr *i18n.Strings, k keyAction, title, desc string) {
+	key, on := keySetting(&sw.s, k)
+	if sw.a.hotKeys[k].lost {
+		desc = fmt.Sprintf(tr.StageKeysTaken, *key)
+	}
+	f.row(c, title, desc, func() {
+		sw.keyField(c, f.t, tr, k)
+		if ui.Switch(c, on).Changed() {
+			sw.apply()
+		}
+	})
+}
+
+// keyField shows the key of an action, and once clicked waits for another to
+// be pressed in its place: any that may be one (keyName) is taken as it goes
+// down. Escape, or a click elsewhere, leaves the key as it was. It is red
+// while another program has the key.
+func (sw *settingsWindow) keyField(c *ui.Context, t *ui.Theme, tr *i18n.Strings, k keyAction) {
+	key, on := keySetting(&sw.s, k)
+	label, waiting := *key, sw.keying == k
+	if waiting {
 		label = tr.PressKey
 	}
-	el := ui.Button(c.Key("stage-key"), label).MinWidth(96).Disabled(!sw.s.StageKeys)
+	el := ui.Button(c.Key(fmt.Sprint("key-", k)), label).MinWidth(96).Disabled(!*on)
 	switch {
-	case sw.keying:
+	case waiting:
 		el.TextColor(t.Accent)
-	case sw.a.stageKeyLost:
+	case sw.a.hotKeys[k].lost:
 		el.TextColor(t.Danger)
 	}
-	if sw.keying && !el.Focused() {
-		sw.setKeying(false)
-	} else if !sw.keying && el.Clicked() {
+	if waiting && !el.Focused() {
+		sw.setKeying(noKey)
+	} else if !waiting && el.Clicked() {
 		el.Focus()
-		sw.setKeying(true)
+		sw.setKeying(k)
 	}
 	el.HandleInput(func(ev ui.InputEvent) bool {
-		if !sw.keying || ev.Kind != ui.InputKeyDown {
+		if sw.keying != k || ev.Kind != ui.InputKeyDown {
 			return false
 		}
 		if ev.Key == ui.KeyEscape {
-			sw.setKeying(false)
+			sw.setKeying(noKey)
 			return true
 		}
 		if name := keyName(ev.Mods, ev.Key); name != "" {
-			sw.s.StageKey = name
-			sw.setKeying(false)
-			sw.apply()
+			sw.setKey(name)
 		}
 		return true
 	})
 }
 
-// setKeying starts or ends waiting for a key. The one there is given back
-// meanwhile: pressed again, it would go through the windows rather than
-// reach the settings.
-func (sw *settingsWindow) setKeying(on bool) {
-	if sw.keying == on {
+// setKey gives the action waiting for a key the one pressed.
+func (sw *settingsWindow) setKey(name string) {
+	giveKey(&sw.s, sw.keying, name)
+	sw.setKeying(noKey)
+	sw.apply()
+}
+
+// setKeying starts waiting for a key for an action, or ends it with noKey.
+// The keys there are given back meanwhile: pressed again, they would go
+// through the windows rather than reach the settings.
+func (sw *settingsWindow) setKeying(k keyAction) {
+	if sw.keying == k {
 		return
 	}
-	sw.keying, sw.a.stageKeyOff = on, on
+	sw.keying, sw.a.keying = k, k != noKey
+	at := uintptr(0)
+	if k != noKey && sw.win != nil {
+		at = uintptr(sw.win.NativeHandle())
+	}
+	sw.a.keyingAt.Store(at)
 	sw.a.syncHooks()
 	if sw.win != nil {
 		sw.win.Invalidate()
+	}
+}
+
+// pollKeying stops waiting for a key once the user is in another window:
+// the keys would stay given back for as long as they are away.
+func (sw *settingsWindow) pollKeying() {
+	if at := winapi.HWND(sw.a.keyingAt.Load()); at != 0 && winapi.Foreground() != at {
+		sw.setKeying(noKey)
 	}
 }
 

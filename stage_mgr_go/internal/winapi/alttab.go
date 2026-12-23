@@ -102,7 +102,7 @@ var altTabCallback = syscall.NewCallback(func(code, wParam uintptr, k *kbdllHook
 // and calls fn once per press instead. Both run on the hook's thread and must
 // not block, as HookWinTab's. Alt being let go of is not reported: a hook
 // misses it on the way to the lock screen or an elevated window, so ask
-// AltDown instead. Only one hook exists at a time; the returned function
+// ModsDown instead. Only one hook exists at a time; the returned function
 // removes it.
 func HookAltTab(want func() bool, fn func(AltTabKey)) (unhook func(), err error) {
 	clear := func() {
@@ -125,6 +125,3 @@ func HookAltTab(want func() bool, fn func(AltTabKey)) (unhook func(), err error)
 func ModsDown(win, ctrl, alt bool) bool {
 	return (!win || keyHeld(vkLWin) || keyHeld(vkRWin)) && (!ctrl || keyHeld(vkControl)) && (!alt || keyHeld(vkMenu))
 }
-
-// AltDown reports whether an Alt key is held.
-func AltDown() bool { return keyHeld(vkMenu) }

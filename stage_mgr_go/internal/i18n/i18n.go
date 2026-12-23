@@ -167,13 +167,13 @@ type Strings struct {
 	// MinimizeToStrip names what minimizing a window on the stage does,
 	// which MinimizeToStripDesc explains.
 	MinimizeToStrip, MinimizeToStripDesc string
-	// AltTab names Alt+Tab going through the stages, which AltTabDesc
-	// explains.
-	AltTab, AltTabDesc string
+	// SwitchStages names the key that goes through the stages, which
+	// SwitchStagesDesc explains.
+	SwitchStages, SwitchStagesDesc string
 	// StageKeys names the key that goes through the stage's windows, which
-	// StageKeysDesc explains; StageKeysTaken stands in for it while another
-	// program has the key, and PressKey for the key while another is waited
-	// for.
+	// StageKeysDesc explains; StageKeysTaken stands in for either's words
+	// while another program has the key (%s), and PressKey for the key while
+	// the settings wait for one.
 	StageKeys, StageKeysDesc, StageKeysTaken, PressKey string
 	Animation, Quality, QualityDesc                    string
 	Low, LowDesc, Medium, MediumDesc, High, HighDesc   string

@@ -155,15 +155,18 @@ type Settings struct {
 	// display the user is in. It is on unless turned off, settings from
 	// before it included, as Load starts from Default.
 	WinTab bool `json:"winTab"`
-	// AltTab takes Alt+Tab from Windows' switcher, which lists every window,
-	// to go through the stages instead. It is off unless turned on: Alt+Tab
-	// is in every user's fingers.
-	AltTab bool `json:"altTab"`
+	// SwitchStages takes StagesKey, and it with Shift to go back, to go
+	// through the stages of a display. It is off unless turned on: Alt+Tab,
+	// which it starts with, is in every user's fingers.
+	SwitchStages bool `json:"altTab"`
+	// StagesKey is that key, as "Alt+Tab" (AltTab).
+	StagesKey string `json:"stagesKey"`
 	// StageKeys takes StageKey, and it with Shift to go back, to go through
 	// the windows on the stage, and only those. It is on unless turned off,
 	// settings from before it included.
 	StageKeys bool `json:"stageKeys"`
-	// StageKey is that key, as "Alt+`" (DefaultStageKey).
+	// StageKey is that key, as "Alt+`" (DefaultStageKey). It is never
+	// StagesKey.
 	StageKey string `json:"stageKey"`
 	// Accent is the color the overview's buttons take under the pointer:
 	// AccentDefault, the blue of the overview's ring; AccentNone, which
@@ -236,6 +239,10 @@ type Settings struct {
 // Command.
 const DefaultStageKey = "Alt+`"
 
+// AltTab is the one key that is taken from Windows' own switcher, which
+// lists every window, and what StagesKey starts as.
+const AltTab = "Alt+Tab"
+
 // DefaultTilt turns the cards as far as the macOS strip does.
 const DefaultTilt = 6
 
@@ -282,6 +289,7 @@ func Default() Settings {
 		WinTab:             true,
 		StageKeys:          true,
 		StageKey:           DefaultStageKey,
+		StagesKey:          AltTab,
 		Accent:             AccentDefault,
 		Quality:            Low,
 		LightFlights:       true,
@@ -373,6 +381,14 @@ func (s Settings) Normalize() Settings {
 	s.StagedGray = math.Round(min(max(s.StagedGray, 0), 1)*100) / 100
 	if s.StageKey = strings.TrimSpace(s.StageKey); s.StageKey == "" {
 		s.StageKey = DefaultStageKey
+	}
+	if s.StagesKey = strings.TrimSpace(s.StagesKey); s.StagesKey == "" {
+		s.StagesKey = AltTab
+	}
+	// The settings window never gives both the same key; a file edited by
+	// hand may, and one of them would do nothing.
+	if s.StageKey == s.StagesKey {
+		s.StageKey, s.StagesKey = DefaultStageKey, AltTab
 	}
 	s.Accent = accent(s.Accent)
 	if !i18n.Known(s.Language) {

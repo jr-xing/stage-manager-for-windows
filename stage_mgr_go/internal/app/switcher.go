@@ -6,13 +6,14 @@ import (
 	"time"
 
 	"github.com/e1roy/stage_manager_for_windows/internal/catalog"
+	"github.com/e1roy/stage_manager_for_windows/internal/settings"
 	"github.com/e1roy/stage_manager_for_windows/internal/winapi"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
 // choice is what the keys go through while they are held: the stages of a
-// display, with Alt+Tab (stagetabs.go), or the windows on its stage
+// display (stagetabs.go), or the windows on its stage
 // (stagekeys.go). Each press moves on, and letting go of the keys goes to
 // the one chosen, as in Windows' own switcher.
 type choice struct {
@@ -22,12 +23,18 @@ type choice struct {
 	// began: a refresh meanwhile reorders nothing under the user's fingers.
 	items []choiceItem
 	at    int // the one chosen, or -1 before the first step
+	// key is the one it was opened with, as the settings have it.
+	key string
 	// held reports whether the keys that keep it open are down. It asks for
 	// them rather than wait to be told, as neither a hook nor a hot key sees
 	// them go up on the lock screen or over an elevated window: the choice
 	// cannot be left hanging.
 	held func() bool
 }
+
+// hotKey reports whether the choice was opened with a hot key, rather than
+// with Alt+Tab, whose hook takes Escape itself.
+func (ch *choice) hotKey() bool { return ch.key != "" && ch.key != settings.AltTab }
 
 // choiceItem is a stage, by the key of its card, or a window.
 type choiceItem struct {
@@ -130,10 +137,10 @@ func (a *App) openChoice(ch *choice) {
 	})
 }
 
-// escapeFor takes Escape as a choice of windows begins and gives it back as
-// it ends (syncStageEscape).
+// escapeFor takes Escape as a choice opened with a hot key begins, and gives
+// it back as it ends (syncStageEscape).
 func (a *App) escapeFor(ch *choice) {
-	if !ch.stages && a.stageKey != "" {
+	if ch.hotKey() {
 		a.syncHooks()
 	}
 }
@@ -151,16 +158,19 @@ func (a *App) pollChoice() {
 	}
 }
 
-// finishChoice brings the stage chosen on, or the window in front. The stage
+// finishChoice ends the choice and goes to what is chosen.
+func (a *App) finishChoice() {
+	if ch := a.choice; ch != nil {
+		a.endChoice()
+		a.goTo(ch)
+	}
+}
+
+// goTo brings the stage a choice is at on, or the window in front. The stage
 // already there only gets the user back in it, should they be elsewhere, as
 // on the taskbar.
-func (a *App) finishChoice() {
-	ch := a.choice
-	if ch == nil {
-		return
-	}
+func (a *App) goTo(ch *choice) {
 	d, s := ch.d, ch.set(ch.at)
-	a.endChoice()
 	switch {
 	case s == nil || !a.live(d):
 	case !ch.stages:

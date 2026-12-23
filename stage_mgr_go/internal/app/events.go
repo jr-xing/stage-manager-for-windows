@@ -771,6 +771,9 @@ func (a *App) poll() {
 	now := time.Now()
 	a.watchTaskbar(cur)
 	a.pollChoice()
+	if a.settingsUI != nil {
+		a.settingsUI.pollKeying()
+	}
 	for _, d := range a.displays {
 		if d.strip != nil {
 			d.strip.poll(cur, now)
