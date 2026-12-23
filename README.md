@@ -56,8 +56,10 @@ Only the app you're using stays on the desktop. Everything else is grouped by ap
 
 - **Two apps on the stage at once**: drag a card onto the desktop, Shift-click it, or use its right-click menu. Windows are not tiled or resized; each keeps its own place.
 - **Right-click a card** to switch to it, add it to the stage, split a group, or close its windows. **Hover a card** and click the round × at its top right to close the app; a card of several apps closes all of their windows.
+- **Name a stage**: right-click its card, or one of its windows in the stage window list, and choose Rename stage. The name always shows on the card, so groups of the same apps tell apart. It stays with the group on and off the stage and across displays; ungrouping removes it, and it lasts as long as the group does, so not past a restart.
 - **List every stage in the strip, the current one too** (Settings → Sidebar, off by default) keeps the cards in place as you switch: the app on stage keeps its slot as a translucent, grayed "ghost" with a green check; opacity and grayscale are adjustable, and hovering or clicking it just shakes it to say it's already open. The app leaving the stage returns to its own slot, new apps join at the bottom, and the strip scrolls to a slot out of view. The on-stage card can be split too.
 - **Separate windows of the same app** (Settings → Stage, off by default): every window gets its own card and stage, so one click brings back just that window. Apps in the "Apps that keep their windows together" list below it still share one card — File Explorer by default. Add them from running apps or an exe, or use the card's right-click menu, which appears only with this setting on.
+- **New windows open on a new stage or on the current one** (Settings → Exceptions, a new stage by default). On the current stage, whatever you open joins the apps there, except for the apps you list as always opening on a new stage, and leaves only when you move it: drag it into the strip, or right-click it in the stage window list for Send to strip or Move to new stage. Click the wallpaper to start from an empty stage. A window restored from the taskbar goes back to the group it was minimized from.
 - **Companions** (Settings → Exceptions): tools opened briefly beside an app — a TortoiseSVN or TortoiseGit commit dialog, for instance — join the stage instead of taking it. Both are listed by default; add programs from running apps or by browsing an exe.
 - **Packaged apps** such as Calculator and Photos wear the icon the Start menu and taskbar show for them.
 - **Nothing gets lost.** Off-stage windows are parked just outside the desktop rather than minimized, so they keep their size and state. Every move is journaled: quitting or signing out puts them all back, after a crash the next start restores them from the journal, and the watchdog does the same if the UI thread stops responding. A taskbar thumbnail peek brings one home for a moment, and the tray menu can recover windows that ended up off-screen.
@@ -97,7 +99,9 @@ Download the installer from [Releases](https://github.com/e1roy/stage-manager-fo
 | See the stage's windows | The numbered thumbnails at the top of the strip: click to bring forward, right-click to send to the strip |
 | Close an app from the strip | Hover its card and click the round ×; a group card closes all its windows |
 | Put two apps on the stage | Drag a card onto the desktop, or Shift-click it |
+| Name a stage | Right-click its card → Rename stage |
 | Split a group | Right-click its card |
+| Give a window its own stage | Right-click it in the stage window list → Move to new stage |
 | Clear the stage | Click the wallpaper |
 | Move an app to another display | Drag its card into that display's strip (or drag its window over there) |
 | Open settings | Left-click the tray icon |
@@ -112,7 +116,7 @@ Download the installer from [Releases](https://github.com/e1roy/stage-manager-fo
 | Sidebar | Fixed/Floating style, width, icon size, spacing, card position, 3D perspective; stage window list, previous-stage outline, list every stage (opacity, grayscale) |
 | Stage | Hide windows off the stage, click desktop to clear, minimize to the sidebar, separate windows of the same app and its exception list, animation speed/quality, lighter animation on high-DPI displays |
 | All Windows | Win+Tab, panel width/height/opacity/blur, corner button width, highlight color |
-| Exceptions | Companion apps |
+| Exceptions | Where new windows open, apps that always open on a new stage, companion apps |
 | About | Local and latest version, Check now, automatic update checks |
 
 ## Known issues

@@ -1009,8 +1009,35 @@ func (sw *settingsWindow) apps(c *ui.Context, f form, tr *i18n.Strings, l appLis
 	}, add)
 }
 
-// companionsPane lists the companions.
+// companionsPane sets where the windows that open go, and lists the apps
+// that are an exception to it, with the companions.
 func (sw *settingsWindow) companionsPane(c *ui.Context, f form, tr *i18n.Strings) {
+	f.section(c, "", func() {
+		f.row(c, tr.NewWindows, "", func() {
+			join := 0
+			if sw.s.JoinStage {
+				join = 1
+			}
+			if ui.Segmented(c, &join, tr.NewWindowsOwn, tr.NewWindowsJoin).Changed() {
+				sw.s.JoinStage = join == 1
+				sw.apply()
+			}
+		}, option{tr.NewWindowsOwn, tr.NewWindowsOwnDesc, !sw.s.JoinStage}, option{tr.NewWindowsJoin, tr.NewWindowsJoinDesc, sw.s.JoinStage})
+	})
+	if sw.s.JoinStage {
+		c.Key("own stage")
+		sw.apps(c, f, tr, appList{
+			title:   tr.OwnStage,
+			tip:     &tip{lead: tr.OwnStageTip},
+			entries: sw.s.OwnStage,
+			empty:   tr.CompanionsEmpty,
+			has:     sw.s.OnOwnStage,
+			add:     func(exe string) { sw.s = sw.s.WithOwnStage(exe, true) },
+			remove: func(e string) {
+				sw.s.OwnStage = slices.DeleteFunc(slices.Clone(sw.s.OwnStage), func(x string) bool { return x == e })
+			},
+		})
+	}
 	sw.apps(c, f, tr, appList{
 		title:   tr.CompanionLabel,
 		tip:     &tip{lead: tr.CompanionTip},

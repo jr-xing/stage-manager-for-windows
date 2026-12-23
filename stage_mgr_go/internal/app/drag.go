@@ -136,7 +136,12 @@ func (a *App) windowMoved(h winapi.HWND) {
 	// A stage that did not make way during the drag, as one whose windows
 	// are never hidden or one let go of at once, takes the window now.
 	if d != nil && a.managed(d) && !slices.Contains(a.heading(d), w.App) {
-		a.switchStage(d, []string{w.App}, w.HWND, false, false)
+		// A tab torn off a browser is a window that opens as it is dragged.
+		next := a.opensOn(d, w)
+		if next == nil {
+			next = []string{w.App}
+		}
+		a.switchStage(d, next, w.HWND, false, false)
 	}
 }
 

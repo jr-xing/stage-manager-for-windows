@@ -80,6 +80,7 @@ stage_mgr_go/
     app/       Stage Manager for Windows 本体，全部运行在 MyGo 主线程
       app.go          App/display/group/set 结构、Start、显示器同步、refresh、初始舞台、游离/逃逸窗口
       events.go       WinEvent 处理、前台跟随、点击壁纸、指针轮询、Win+Tab 打开概览
+      opening.go      新窗口去哪：`JoinStage`（默认关）打开时加入当前舞台而不是占用舞台（`opensOn`/`noteWindows`/`openOnStages`），`OwnStage` 里的应用除外；从任务栏还原的窗口不算新窗口，回到原来那组（`away`）
       drag.go         拖动窗口：拖到另一台显示器时那边的舞台让位、松手、拖进侧边栏、Win+Shift+方向键后的跟随
       carddrag.go     拖动卡片：松手去向（aim：回原位/侧边栏内排序/加入舞台/搬到另一台显示器的侧边栏）、让位布局、moveSet/reorder
       switch.go       舞台切换、真实窗口交接（handover）、切换排队/打断、卡片动作（action/request）
@@ -92,6 +93,7 @@ stage_mgr_go/
       iconfit.go      裁掉图标四周透明边
       peek.go         任务栏缩略图 peek 时临时放回被停放的窗口
       lineup.go       舞台窗口列表：舞台有多个窗口时在侧边栏顶部列出它们的 DWM 实时缩略图（不用 PrintWindow），指针下的小框按 `lineupLift` 放大、缩略图同步；点击移到最前、悬停关闭、右键收进侧边栏；开关是 `StageList`
+      naming.go       给舞台起名的小窗口（侧边栏不抢焦点，不能直接在卡片上输入）；名字存在 `stage.Display` 里（`stage/names.go`），由 `stripview.go: nameTag` 画在卡片上沿，只在内存里，和分组一样重启后不保留
       tint.go         舞台窗口列表小框的底色：从屏幕上该窗口的缩略图取色，排除黑/白/灰后按色相直方图找主色，标题栏/状态栏一带加权，再在 OKLCH 里压成同样深的底色（纯逻辑，有单测）
       overview.go     “所有窗口”概览（类 Mission Control）：侧边栏底部按钮打开，铺开本显示器所有窗口，点选切换舞台；Win+Tab 时每个显示器各开一个（与 Windows 任务视图一致），任意一个收起时全部收起
       corner.go       左下角触发角：Win11 任务栏居中且关闭小组件时，在显示器左下角盖一个不抢焦点的小窗口，靠近时显示标记，点击打开概览；侧边栏在左侧时它与侧边栏底部的概览面板“合体”（`joined`）：面板贴到左边和任务栏顶，触发角与面板同宽，两个窗口一起显示、一起亮、一起按下，画成一个四角圆角的按钮
@@ -99,7 +101,7 @@ stage_mgr_go/
       settingsview.go 设置窗口：左侧导航（`nav`，窗口窄于 `compactBelow` 时只留图标）列出通用/侧边栏/舞台/所有窗口/例外/关于 六页，页名固定在内容上方；每行只有标题和控件，说明文字和各选项的解释放进标题后 ⓘ 的悬停提示（`form.title`），分组的说明同样（`form.group`）
       tray.go 托盘；debug.go 调试日志、看门狗、帧统计与主线程慢任务计时
       update.go       检查更新：启动 10s 后、之后每 6h 在 goroutine 里读 `.version`，有新版本时给托盘图标画红点、托盘菜单加第一项；设置窗口左侧导航的“关于”和页面按 `a.newer()` 画红点，页面同时显示本地版本和最新版本（`a.published`），旁边有立即再查一次的按钮（检查中置灰）
-      *_test.go       无头测试：layout、lineup、stripview、staged、set、corner、flights、phases、iconfit、peek、update、snapshot
+      *_test.go       无头测试：layout、lineup、opening、naming、stripview、staged、set、corner、flights、phases、iconfit、peek、update、snapshot
 ```
 
 ## 核心流程：一次舞台切换
@@ -132,7 +134,7 @@ stage_mgr_go/
 
 ## 测试
 
-- 有单测的：`stage`、`settings`、`i18n`、`update`、`winapi/monitor`，以及 `app` 下的 `layout`、`lineup`、`tint`、`stripview`（无头渲染，通过 `App.act` 截获卡片动作）、`staged`（台前卡片、滚动到离场卡片、`arrange` 的分组、拆开台前的组）、`set`、`corner`、`flights`、`phases`（显式状态机的迁移表）、`iconfit`、`peek`、`update`（红点图标）、`snapshot`（要 `STAGEMANAGER_SNAPSHOT_DIR`）。
+- 有单测的：`stage`、`settings`、`i18n`、`update`、`winapi/monitor`，以及 `app` 下的 `layout`、`lineup`、`opening`、`naming`、`tint`、`stripview`（无头渲染，通过 `App.act` 截获卡片动作）、`staged`（台前卡片、滚动到离场卡片、`arrange` 的分组、拆开台前的组）、`set`、`corner`、`flights`、`phases`（显式状态机的迁移表）、`iconfit`、`peek`、`update`（红点图标）、`snapshot`（要 `STAGEMANAGER_SNAPSHOT_DIR`）。
 - `catalog`、`parking`、飞行动画、窗口交接**没有自动化测试**，改动后需要手动验证：
   - 固定模式和浮动模式各切换几次，包括快速连点打断正在进行的切换；
   - 多显示器（不同 DPI）下切换、把窗口拖到另一台显示器、把窗口拖进侧边栏；

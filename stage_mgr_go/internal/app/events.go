@@ -678,6 +678,13 @@ func (a *App) settleForeground() {
 		}
 		return
 	}
+	// A window that just opened joins the stage, should the settings say so,
+	// even as another closed there: a splash screen makes way for its app.
+	if next := a.opensOn(d, w); next != nil {
+		a.closed.d = nil
+		a.switchStage(d, next, w.HWND, false, true)
+		return
+	}
 	if a.keepStage() {
 		return
 	}

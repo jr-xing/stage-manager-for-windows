@@ -233,5 +233,5 @@ var actionByName = map[string]action{
 	"actPick": actPick, "actJoin": actJoin, "actSplit": actSplit,
 	"actClose": actClose, "actFront": actFront, "actUnstage": actUnstage,
 	"actKeepTogether": actKeepTogether, "actOverview": actOverview, "actMove": actMove,
-	"actReorder": actReorder,
+	"actReorder": actReorder, "actApart": actApart, "actName": actName,
 }

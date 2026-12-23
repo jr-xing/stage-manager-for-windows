@@ -339,6 +339,9 @@ type switchRequest struct {
 	// split is the app whose set breaks into sets of one app each as the
 	// stage changes (App.split), or "".
 	split string
+	// unname is the app that leaves the name of its set to the others as the
+	// stage changes (App.apart), or "".
+	unname string
 	// homes is where windows dragged into the strip go back to, where the
 	// drag began, should this switch send them off the stage. It is the
 	// request's, as split is: kept on the App, one left by a switch taken
@@ -370,6 +373,9 @@ func (r *switchRequest) inherit(from *switchRequest) {
 func (r *switchRequest) commit(now time.Time) {
 	if r.split != "" {
 		r.d.model.Split(r.split)
+	}
+	if r.unname != "" {
+		r.d.model.Unname(r.unname)
 	}
 	r.d.model.Switch(r.next, now)
 }
@@ -443,6 +449,11 @@ const (
 	// A card's menu asks for this, to keep the windows of its app
 	// together, or no longer.
 	actKeepTogether
+	// actApart, of a window of the stage, leaves its app on the stage alone,
+	// and actName, of a card or a window of the stage, asks for a name for
+	// its set.
+	actApart
+	actName
 	// actCount marks the end, for the test that walks them all.
 	actCount
 )
@@ -471,6 +482,10 @@ func (a *App) request(act action, d *display, s *set) {
 			a.unstage(d, s)
 		case actKeepTogether:
 			a.toggleKeepTogether(s)
+		case actApart:
+			a.apart(d, s)
+		case actName:
+			a.askName(d, s)
 		default:
 			// One with an entry of its own (requestOverview,
 			// requestMove, requestReorder): no card asks for it here, and
@@ -579,6 +594,7 @@ func (a *App) arrange(d *display, groups []*group, now time.Time) {
 		s := newSet(apps)
 		// A strip that lists every stage has the stage's own set in it.
 		s.staged = d.model.OnStage(names[0])
+		s.name = d.model.Name(names[0])
 		d.sets = append(d.sets, s)
 	}
 	d.onStage = d.onStage[:0]

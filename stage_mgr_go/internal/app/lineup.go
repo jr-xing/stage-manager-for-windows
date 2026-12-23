@@ -244,6 +244,13 @@ func (s *strip) lineTile(c *ui.Context, w catalog.Window, name string, i, n int,
 		if m.Item(tr.SendToStrip).Chosen() {
 			a.request(actUnstage, d, one())
 		}
+		if len(d.onStage) > 1 && m.Item(tr.MoveApart).Chosen() {
+			a.request(actApart, d, one())
+		}
+		m.Separator()
+		if m.Item(tr.NameStage).Chosen() {
+			a.request(actName, d, one())
+		}
 		m.Separator()
 		if m.Item(tr.CloseWindow).Chosen() {
 			a.request(actClose, d, one())
@@ -551,6 +558,12 @@ func (s *strip) overLineup(p winapi.Point) bool {
 func (a *App) bringForward(w catalog.Window) {
 	winapi.Activate(w.HWND)
 	a.redraw()
+}
+
+// apart gives the app of a window of the stage a stage of its own: the
+// others leave for the strip, as the set they were, name and all.
+func (a *App) apart(d *display, s *set) {
+	a.start(&switchRequest{d: d, next: []string{s.key}, focus: s.front().HWND, activate: true, unname: s.key})
 }
 
 // unstage sends the app of a window of the stage to the strip, leaving the

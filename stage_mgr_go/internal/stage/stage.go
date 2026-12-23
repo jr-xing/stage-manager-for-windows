@@ -30,6 +30,8 @@ type Display struct {
 	// slot it holds (see Keep): the strip is then the same list whichever
 	// app the stage is on, and no card moves for a switch.
 	keep bool
+	// names is, per app, the name the user gave the set it is in (names.go).
+	names map[string]*string
 }
 
 // Keep has the strip list the apps on the stage as well, or no longer. On
@@ -64,6 +66,9 @@ func (d *Display) OnStage(app string) bool { return slices.Contains(d.stage, app
 
 // Stage returns the apps on the stage.
 func (d *Display) Stage() []string { return slices.Clone(d.stage) }
+
+// Has reports whether an app is on the stage or in the strip.
+func (d *Display) Has(app string) bool { return d.OnStage(app) || d.setIndex(app) >= 0 }
 
 // Empty reports whether nothing is on the stage.
 func (d *Display) Empty() bool { return len(d.stage) == 0 }
@@ -147,6 +152,7 @@ func (d *Display) Strip(present []string) [][]string {
 	} else {
 		d.sets = append(newcomers, d.sets...)
 	}
+	d.claimNames()
 	out := make([][]string, len(d.sets))
 	for i, s := range d.sets {
 		out[i] = slices.Clone(s)
@@ -188,6 +194,7 @@ func (d *Display) Switch(next []string, now time.Time) {
 	d.stage = slices.Clone(next)
 	d.above = above
 	d.changedAt = now
+	d.claimNames()
 }
 
 // switchKept is Switch for a kept strip, where the stage is a set of the
@@ -231,6 +238,7 @@ func (d *Display) switchKept(next []string, now time.Time) {
 	}
 	d.stage = slices.Clone(next)
 	d.changedAt = now
+	d.claimNames()
 }
 
 // cameFrom is the slot of the strip the apps on the stage came from: right
@@ -261,6 +269,7 @@ func (d *Display) Insert(apps []string, at int) {
 	}
 	d.drop(func(a string) bool { return slices.Contains(apps, a) })
 	d.sets = slices.Insert(d.sets, min(max(at, 0), len(d.sets)), apps)
+	d.claimNames()
 }
 
 // Move puts the set of app at slot at of the strip, top first, the
@@ -295,6 +304,7 @@ func (d *Display) Leave(app string) {
 	}
 	// Its windows closed: it is no stage to go back to.
 	d.recent = slices.DeleteFunc(d.recent, func(a string) bool { return a == app })
+	d.claimNames()
 }
 
 // Previous returns the set in the strip of the app last switched off the
@@ -316,7 +326,8 @@ func (d *Display) Previous() []string {
 // Split breaks the set of app in the strip into sets of one app each, in
 // its place. A kept strip (Keep) can break the stage's set too: the apps
 // stay on the stage until the next switch, which leaves each in a slot of
-// its own rather than together.
+// its own rather than together. The name of the set, which told what the apps
+// were together, goes with it.
 func (d *Display) Split(app string) {
 	i := d.setIndex(app)
 	// Elsewhere the apps on the stage are one set while they are there.
@@ -326,6 +337,7 @@ func (d *Display) Split(app string) {
 	apart := make([][]string, len(d.sets[i]))
 	for j, a := range d.sets[i] {
 		apart[j] = []string{a}
+		d.Unname(a)
 	}
 	d.sets = slices.Replace(d.sets, i, i+1, apart...)
 }
@@ -370,6 +382,7 @@ func (d *Display) Init(app string, now time.Time) {
 		}
 	}
 	d.changedAt = now
+	d.claimNames()
 }
 
 // Rekey renames the apps as windows come to be told apart otherwise, as
@@ -443,7 +456,17 @@ func (d *Display) Rekey(units func(app string) []string, now time.Time) {
 			}
 		}
 	}
-	d.stage, d.sets, d.above, d.recent = stage, sets, above, recent
+	names := map[string]*string{}
+	for _, s := range append([][]string{d.stage}, d.sets...) {
+		for _, a := range s {
+			for _, u := range units(a) {
+				if names[u] == nil {
+					names[u] = d.names[a]
+				}
+			}
+		}
+	}
+	d.stage, d.sets, d.above, d.recent, d.names = stage, sets, above, recent, names
 	if len(spilled) > 0 {
 		if !d.keep {
 			at := d.cameFrom()
@@ -454,4 +477,5 @@ func (d *Display) Rekey(units func(app string) []string, now time.Time) {
 		d.recent = slices.Insert(slices.DeleteFunc(d.recent, func(a string) bool { return slices.Contains(spilled, a) }), 0, spilled...)
 	}
 	d.changedAt = now
+	d.claimNames()
 }

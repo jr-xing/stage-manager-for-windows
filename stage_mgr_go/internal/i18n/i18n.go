@@ -182,6 +182,15 @@ type Strings struct {
 	KeepTogether, KeepTogetherTip, KeepTogetherEmpty string
 	KeepTogetherLabel                                string
 
+	// NewWindows names where a window that opens goes: NewWindowsOwn, on a
+	// stage of its own, or NewWindowsJoin, on the current one, each with what
+	// it means. OwnStage heads the list of apps that keep to the first when
+	// the second is chosen, which OwnStageTip explains.
+	NewWindows                         string
+	NewWindowsOwn, NewWindowsOwnDesc   string
+	NewWindowsJoin, NewWindowsJoinDesc string
+	OwnStage, OwnStageTip              string
+
 	// CompanionLabel heads the list of companions in the exceptions pane,
 	// from where the user is: the app they are using stays when one of these
 	// opens. CompanionTip says what they do.
@@ -229,6 +238,12 @@ type Strings struct {
 	StageList, StageListDesc  string
 	StageListMore             string // %d: how many more
 	BringToFront, SendToStrip string
+	// MoveApart, of a window on the stage, leaves it there alone.
+	MoveApart string
+	// NameStage is the menus' item that names a card or the stage, with an
+	// ellipsis as it opens a window, whose title is NameStageTitle and whose
+	// button is Save.
+	NameStage, NameStageTitle, Save string
 	// MarkPrevious names the dashed outline on the card of the stage last
 	// left, which MarkPreviousDesc explains.
 	MarkPrevious, MarkPreviousDesc string

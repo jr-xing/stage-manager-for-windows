@@ -393,6 +393,10 @@ func (a *App) moveSet(to *display, s *set, at int, drop winapi.Rect) {
 	a.windows = a.cat.Windows()
 	now := time.Now()
 	to.model.Insert(apps, at)
+	// The card brings its name, unless it went onto a stage there.
+	if name := from.model.Name(s.key); name != "" && !to.model.OnStage(apps[0]) {
+		to.model.SetName(apps[0], name)
+	}
 	a.arrange(from, a.groupsOf(from), now)
 	a.arrange(to, a.groupsOf(to), now)
 	to.card(apps[0]).arrive = drop

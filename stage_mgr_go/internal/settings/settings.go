@@ -178,6 +178,13 @@ type Settings struct {
 	// from. An entry is an executable's name without ".exe", for every
 	// copy of it, or its full path, for that one.
 	Companions []string `json:"companions"`
+	// JoinStage has a window that opens join the stage, whichever app it is
+	// of, rather than take it: a stage is then what the user puts together,
+	// and a window goes to another only as they move it. Off, only the
+	// companions join. OwnStage lists the apps whose windows take the stage
+	// all the same; its entries are as the companions'.
+	JoinStage bool     `json:"joinStage"`
+	OwnStage  []string `json:"ownStage"`
 	// SplitWindows gives every window a card and a stage of its own, rather
 	// than every app: one click on a card brings back that window alone.
 	SplitWindows bool `json:"splitWindows"`
@@ -356,6 +363,7 @@ func (s Settings) Normalize() Settings {
 		s.Quality = Low
 	}
 	s.Companions = normalizeApps(s.Companions)
+	s.OwnStage = normalizeApps(s.OwnStage)
 	s.KeepTogether = normalizeApps(s.KeepTogether)
 	// Only the right is kept, as the left is where an unlisted display's
 	// strip is anyway: a strip moved there and back is as it was.
@@ -418,6 +426,24 @@ func (s Settings) WithCompanion(exe string, on bool) Settings {
 	return s.Normalize()
 }
 
+// Joins reports whether a window the app of an executable opens joins the
+// stage under JoinStage. The companions do so by a rule of their own. A
+// window whose executable is unknown joins.
+func (s Settings) Joins(exe string) bool {
+	return s.JoinStage && !s.OnOwnStage(exe) && !s.Companion(exe)
+}
+
+// OnOwnStage reports whether the app of an executable is listed as taking
+// the stage with JoinStage on.
+func (s Settings) OnOwnStage(exe string) bool { return listed(s.OwnStage, exe) }
+
+// WithOwnStage lists the app of an executable, by its name, as taking the
+// stage, or no longer, however it was listed.
+func (s Settings) WithOwnStage(exe string, on bool) Settings {
+	s.OwnStage = withApp(s.OwnStage, exe, on)
+	return s.Normalize()
+}
+
 // KeptTogether reports whether the windows of the app of an executable stay
 // one card with SplitWindows on.
 func (s Settings) KeptTogether(exe string) bool { return listed(s.KeepTogether, exe) }
@@ -467,6 +493,7 @@ func (s Settings) Clone() Settings {
 	s.Displays = maps.Clone(s.Displays)
 	s.Sides = maps.Clone(s.Sides)
 	s.Companions = slices.Clone(s.Companions)
+	s.OwnStage = slices.Clone(s.OwnStage)
 	s.KeepTogether = slices.Clone(s.KeepTogether)
 	return s
 }

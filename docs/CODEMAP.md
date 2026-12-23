@@ -69,6 +69,8 @@ stage_mgr_go/
 | `media.go` | `media`、`still`、`capture`、`stillHeight`、`flyBudgets`、图标缓存（`icon`/`cachedIcon`/`shellIcon`） | 静帧（`PrintWindow`）与图标、内存预算（按 `Quality`）、`LightFlights`；图标先看是不是打包应用（UWP、商店应用）：`winapi.PackageAppID` 按进程、找不到程序时 `winapi.WindowAppID` 按窗口（挂起的 UWP 框架窗口）拿到 AppUserModelID，用 `shell:AppsFolder\<ID>` 取开始菜单/任务栏上的图标（打包应用的 exe 里多半没有图标，直接取会得到系统的通用程序图标）；否则取 exe 里最大的那张，再退到 shell、窗口图标 | `PrintWindow` 会等目标应用绘制，只能在 goroutine 里做，并且带超时 |
 | `iconfit.go` | `iconBounds` | 按 alpha 裁掉图标四周透明边 | 有单测 |
 | `lineup.go` | `lineup`、`lineThumb`、`lineTint`、`stageWindows`、`lineupFor`、`lineupView`/`lineTile`/`lineMore`、`placeThumbs`、`sampleTints`、`overLineup`、`bringForward`、`unstage`、`lineupLift`、`closeButton`（卡片和小框共用的圆形关闭按钮） | 舞台窗口列表（`settings.StageList`，默认开）：舞台有 2 个以上窗口时在侧边栏顶部从上到下列出独立的小框（外面不再包一层），每个小框是序号 `1/N` + 标题 + DWM 实时缩略图，应用图标在小框外侧的下角（与卡片一致，右侧侧边栏镜像到右下角；缩略图区域两侧让出图标那一列，免得 DWM 把图标盖住），当前窗口（`a.fg.prev`，否则最前的）用强调色描边；点击 `actFront`，悬停出现关闭按钮 `actClose`，右键可 `actUnstage`；小框在指针下按 `lineupLift`（6%）绕中心放大、阴影加深，DWM 缩略图同步放大；放不下时最后一行“还有 N 个”打开概览 | 缩略图是 DWM 画在侧边栏窗口之上的，MyGo 画的东西（包括 tooltip）会被盖住，所以不用 tooltip；位置每帧随 `reveal` 平移手动同步；顺序在帧间保持稳定（按应用、再按首次出现），点击改变 z 序时列表不跳；几何在 `layout.go` 的 `layoutLineup`，卡片经 `layoutStrip` 的 `head` 参数让出顶部 |
+| `naming.go` | `namer`、`App.askName`、`setName` | 给一组应用起名的小窗口，回车保存、Esc 取消、留空去掉名字；关掉后焦点还给原来的窗口。卡片上的名字由 `stripview.go` 的 `nameTag` 画 | 名字的规则在 `stage/names.go` |
+| `opening.go` | `sighting`、`opensOn`、`noteWindows`、`openOnStages`、`withApps`、`App.seen`/`App.away` | 新打开的窗口去哪。默认占用舞台（`settleForeground`）；`settings.JoinStage` 打开时加入当前舞台，`OwnStage` 里的应用除外，随从应用走自己的规则（`stage.Coming`）。新窗口 = 第一次列出的窗口：`refresh` 里 `noteWindows` 记下，`settleForeground` 和 `windowMoved`（拖出来的浏览器标签页）先到时也问 `opensOn`。最小化或在别的虚拟桌面上的窗口记进 `away`，还原时回到原来那组，原来单独的仍然单独 | 三个入口都要问 `opensOn`，漏一个新窗口就会抢走舞台；`initStage` 要先把已有的窗口记为见过，否则启动时全堆到舞台上 |
 | `tint.go` | `dominantColor`、`hue`、`toOklch`、`tileTint`、`blank` | 列表小框的底色：`lineup.sampleTints` 每 3s（以及缩略图移动或变大小后 250ms）在 goroutine 里用 `winapi.CaptureScreen` 复制侧边栏上那块缩略图的屏幕像素（DWM 已合成好的，不让应用自己重画，不会闪），按色相直方图找主色：排除近黑、近白和灰，越鲜艳权重越大，上下 10%（标题栏、状态栏）×2.5；彩色像素不足 1.2% 视为没有主色，用默认底色。主色在 OKLCH 里定成同样的明度 0.34，白字在任何色相上都看得清；颜色变化 400ms 渐变 | 侧边栏不在屏幕上、飞行中、概览中不取色；锁屏时复制出来是纯色（`blank`），保留原来的颜色 |
 | `overview.go` | `overview`、`ovTile`、`overviewPhase`/`overviewNext`、`openOverview(s)`、`closeOverviews`、`closeWindow`、`accent` | “所有窗口”概览（类 Mission Control）：每台显示器一个窗口，铺开本显示器窗口，点选切换、悬停关闭 | 多显示器同步开关；超时（`overviewTimeout`）必须保证停放的窗口回来；焦点窗口设计见 `newOverview` 注释 |
 | `corner.go` | `cornerHint`、`cornerRect`、`cornerNearness`/`boundsNearness`、`cornerBounds`、`joinable`/`strip.setJoined`、`jointView`、`display.flash`、`panelEdge`、`hotCorner`/`cornerReach`/`cornerLinger` | Win11 左下角触发角：不抢焦点的小窗口，靠近显示标记，点击开概览。侧边栏在左侧、任务栏在底部时与侧边栏的概览面板合成一个按钮（`strip.joined`）：面板（`stripview.go: jointFooter`，几何在 `layout.go: jointButton/jointBand/jointGlyph`）贴左边和任务栏顶，触发角从任务栏顶到屏幕底、与面板同宽；悬停/按下经 `strip.footHover/footPress` 与 `cornerHint.hover/pressing` 互通并互相 `redraw`，点击的闪光按 `display.flashAt` 同步；靠近程度都用侧边栏的 `strip.near` | 只有 `winapi.TaskbarCornerFree()` 为真时才盖（轮询里按 1s 缓存，`taskbarCornerFree`）；`a.poll` 先轮询侧边栏再 `watchCorner`，合体时触发角跟着面板出现；合体后 `CornerWidth` 不起作用；判定有单测 |
@@ -93,6 +95,7 @@ stage_mgr_go/
 - `lineup`（`lineup.go`）：舞台窗口列表跨帧记住的顺序 `order`、每扇窗口的 DWM 缩略图 `lineThumb`、取色结果的 `lineTint`，以及 `sampling`/`wake`（取色进行中与何时重新取）。`strip.line` 是每台显示器的一份。
 - `parking.Service`：`Park` / `Unpark` / `UnparkUnder` / `Rehome` / `Lift` / `Lower` / `RestoreAll` / `CollectEscaped` / `Recover` / `Chase` / `Settle`，每次变动写 `parked-windows.json`。
 - `stage.Display`：舞台上应用的有序列表、侧边栏的卡片分组、`above`（从哪张卡片上来的）、`recent`（回退用）、`changedAt`（`Settling` 靠它）、`Rekey`（窗口拆开或合回时给舞台和侧边栏里的应用改名，位置不变）、`keep`（`Keep(true)` 后侧边栏把台前的应用也列成一组，在 `sets` 里占一个槽位，`Switch` 不挪任何卡片：离场的应用留在自己的槽位，台前的新组取被点卡片的槽位，加入舞台的取舞台自己的槽位；新应用追加在最下面；`Leave` 原地不动；`Split` 也能拆台前的组：应用先都留在台上，下一次 `Switch` 时各回各的槽位；不 `Keep` 时台前的组不在侧边栏里，拆不了）。
+- `stage.Display.names`（`names.go`）：每个应用所在组的名字，按引用存，同一组的应用指向同一个。每次改动后 `claimNames` 保证一个名字只属于一组：组拆散时归留在台上的，其次归侧边栏里最靠上的；加入有名字的组就随它的名字；`Split` 去掉名字，`Unname` 让单独占舞台的应用把名字留给其他应用（`switchRequest.unname`）。
 - `catalog.Window`：`App` 是一起上下舞台的单元——应用本身，或开了 `SplitWindows` 时的单扇窗口（`catalog.Unit` = `程序key#HWND`）；`Program` 始终是应用本身，图标缓存（`media.cachedIcon`）和应用名按它。`Catalog.Splits` 由 app 注入，读的是 `App.grouping`。
 - `catalog.Catalog`：`Windows()`（可见的应用窗口，z 序）、`Movable()`（所有可能被移走的窗口）、`Name()`；`catalog.ShadowWindow` 找应用自绘的阴影窗口。
 
@@ -157,6 +160,7 @@ stage_mgr_go/
 | 新增卡片动作 | `switch.go` 的 `action` 常量、`request`、具体函数；`stripview.go` 菜单里发起 | `App.act` 让无头测试能截获 |
 | 改概览 | `overview.go`（布局常量、`ovTile.at`、`close`/`land`） | 超时必须保证窗口放回；多显示器同步 |
 | 改舞台规则 | `stage.go` + `stage_test.go` | 不要在 `app` 里写规则判断 |
+| 改新窗口去哪 | `opening.go` 的 `opensOn` + `opening_test.go` | `refresh`、`settleForeground`、`windowMoved` 三处都走它 |
 | 改“侧边栏显示所有舞台”（台前的幽灵卡片） | 规则在 `stage.go` 的 `Keep`/`switchKept`，外观在 `stripview.go` 的 `card`/`windowStill`，滚到离场卡片在 `switch.go` 的 `reveal` + `layout.go` 的 `scrollTo`，设置在 `settingsview.go` 的侧边栏页 | 台前窗口的静帧不要周期性重拍；飞行与交接没有自动化测试，手动验证：点卡片、快速连点、卡片很多需要滚动、概览里选一个、Shift+点击加入、开关来回切 |
 
 ## 调试
@@ -175,7 +179,7 @@ stage_mgr_go/
 
 | 包 / 文件 | 覆盖 |
 | --- | --- |
-| `stage` | 舞台与侧边栏规则、`Prune`/`Insert`/`Move`/`Split` |
+| `stage` | 舞台与侧边栏规则、`Prune`/`Insert`/`Move`/`Split`，名字跟随、合并、拆开（`names_test.go`） |
 | `settings` | 归一化、旧设置迁移、保存与读取 |
 | `i18n` | 四种语言字段齐全、格式动词一致 |
 | `update` | 版本号比较、解析 `.version`（带 BOM、换行、`v` 前缀）与失败情形（限流、404、不是版本号的页面）、系统代理（`ProxyServer`/`ProxyOverride`）解析、经代理请求、代理失效时直连 |
@@ -185,6 +189,7 @@ stage_mgr_go/
 | `app/stripview` | 无头渲染卡片与面板，经 `App.act` 截获动作；上一个舞台的标记跟随切换、关掉设置后消失 |
 | `app/staged` | `AllStages`：`arrange` 把台前的卡片列在槽位里、切换不动卡片、开关来回；离场卡片在可视区外时 `reveal` 滚过去；台前卡片点击无反应、菜单里没有切换、只能排序；半透明与灰度的像素 |
 | `app/set` | 跨应用卡片的窗口顺序 |
+| `app/opening`、`app/naming` | 新窗口加入舞台与各种例外、还原的窗口回到原组；名字的显示、输入、去掉，移到新舞台时名字留给其他应用 |
 | `app/corner` | 触发角几何、靠近程度、点击开概览 |
 | `app/flights` | `around` 给被拖窗口让出的“洞” |
 | `app/phases` | 显式状态机的迁移表：`trip` 与 `overview` 的合法路线、拒绝的迁移，`hold` 只能由持有者释放，`minimizeStep` |

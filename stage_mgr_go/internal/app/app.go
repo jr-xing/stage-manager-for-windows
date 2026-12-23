@@ -59,6 +59,8 @@ type set struct {
 	// each app, so that every app shows, then the others. The ones shown
 	// are in z-order.
 	windows []catalog.Window
+	// name is what the user called the set, or "" (naming.go).
+	name string
 	// staged tells the card is that of the apps on the stage, which a strip
 	// that lists every stage (settings.AllStages) keeps in its slot, as a ghost.
 	staged bool
@@ -174,7 +176,8 @@ type App struct {
 
 	displays []*display // primary first
 	windows  []catalog.Window
-	seen     map[winapi.HWND]time.Time // when a window was first listed
+	seen     map[winapi.HWND]sighting  // the windows listed (opening.go)
+	away     map[winapi.HWND][]string  // the apps a window minimized or on another desktop was with
 	lost     map[winapi.HWND]time.Time // when a window was first seen off every display, unparked
 
 	ready bool // the first stage is set
@@ -246,6 +249,7 @@ type App struct {
 	trayIcon   []byte
 	sysLang    i18n.Lang // the language of Windows, for settings that follow it
 	settingsUI *settingsWindow
+	namer      *namer // the window asking for a stage's name, if open
 	flights    *flights
 	// latest is a release newer than the one running, found by
 	// checkUpdate (update.go), and published the newest release it has
@@ -277,7 +281,8 @@ func Start(o Options) *App {
 		cat:        catalog.New(),
 		park:       parking.New(o.DataDir),
 		media:      newMedia(),
-		seen:       map[winapi.HWND]time.Time{},
+		seen:       map[winapi.HWND]sighting{},
+		away:       map[winapi.HWND][]string{},
 		lost:       map[winapi.HWND]time.Time{},
 		queued:     map[*display]*switchRequest{},
 		minimizing: map[winapi.HWND]*minimizeTarget{},
@@ -617,6 +622,12 @@ func (a *App) displaysChanged() {
 func (a *App) initStage() {
 	a.windows = a.cat.Windows()
 	now := time.Now()
+	// Those there already do not open: they join no stage.
+	for _, w := range a.windows {
+		if _, ok := a.seen[w.HWND]; !ok {
+			a.seen[w.HWND] = sighting{at: now, app: w.App, d: a.displayOf(w)}
+		}
+	}
 	fg := catalog.RootOwner(winapi.Foreground())
 	var leaving []winapi.HWND
 	for _, d := range a.displays {
@@ -698,21 +709,14 @@ func (a *App) refresh() {
 	}
 	a.reparkEscaped()
 	a.windows = a.cat.Windows()
-	if a.followMoved() {
+	now := time.Now()
+	// Before the window in front is taken for one that moved here.
+	if a.openOnStages(a.noteWindows(now)) || a.followMoved() {
 		return
 	}
-	now := time.Now()
 	alive := map[winapi.HWND]bool{}
 	for _, w := range a.windows {
 		alive[w.HWND] = true
-		if _, ok := a.seen[w.HWND]; !ok {
-			a.seen[w.HWND] = now
-		}
-	}
-	for h := range a.seen {
-		if !alive[h] {
-			delete(a.seen, h)
-		}
 	}
 	a.media.forget(alive)
 	a.rescueLost(now)
@@ -919,7 +923,7 @@ func (a *App) parkStrays(d *display, groups []*group, now time.Time) {
 			continue
 		}
 		for _, w := range g.windows {
-			if !a.hidden(w) && !a.exempt(w) && !w.Foreground && now.Sub(a.seen[w.HWND]) > 1500*time.Millisecond {
+			if !a.hidden(w) && !a.exempt(w) && !w.Foreground && now.Sub(a.seen[w.HWND].at) > 1500*time.Millisecond {
 				strays = append(strays, w.HWND)
 			}
 		}

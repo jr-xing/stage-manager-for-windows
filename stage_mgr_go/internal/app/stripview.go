@@ -598,12 +598,13 @@ func (s *strip) card(c *ui.Context, g *set, box ui.Rect) ui.Rect {
 				a.request(actJoin, d, g)
 			}
 		}
+		if m.Item(tr.NameStage).Chosen() {
+			a.request(actName, d, g)
+		}
 		if len(g.apps) > 1 && m.Item(tr.SplitSet).Chosen() {
 			a.request(actSplit, d, g)
 		}
-		if !g.staged || len(g.apps) > 1 {
-			m.Separator()
-		}
+		m.Separator()
 		// With every window on a card of its own, an app whose windows
 		// belong together is told so here, where its cards are.
 		if a.settings.SplitWindows {
@@ -733,12 +734,53 @@ func (s *strip) card(c *ui.Context, g *set, box ui.Rect) ui.Rect {
 			}
 			label.Opacity(label.AnimateTo("label", op, fadeQuick))
 		})
+		// The name the user gave the set stays plain on the stage's own card,
+		// whose windows and icons fade: it is the one to tell where one is.
+		named := ui.Box(c).Absolute().Left(0).Top(0).Size(box.W, box.H).TransformOrigin(originX, 0.5).Scale(lift, lift).Opacity(shown).PassThrough()
+		named.Children(func() {
+			if g.name != "" {
+				nameTag(c, g.name, stack[0], box.W, right, live && !st.dragging)
+			}
+		})
 	})
 	if !s.shown {
 		return ui.Rect{}
 	}
 	return el.Bounds()
 }
+
+// nameTag draws the name the user gave a card's set on the top edge of its
+// front window, front, from its outer corner toward the stage, across the
+// card's width at most. Unlike the label of the apps, it always shows: it is
+// what tells cards of the same apps apart at a glance. While the button that
+// closes the windows shows (closing), it keeps clear of it.
+func nameTag(c *ui.Context, name string, front ui.Rect, width float32, right, closing bool) {
+	tag := ui.Text(c.Key("name"), name).FontSize(13).Bold().TextColor(white).MaxLines(1).
+		Absolute().Top(front.Y-nameTagRise).Background(nameTagColor).Padding(3, 9).Radius(12).
+		Shadow(0, 1, 5, 0, ui.RGBA(0, 0, 0, 0.35))
+	from, to := front.X-nameTagOut, width
+	if right {
+		from, to = 0, front.X+front.W+nameTagOut
+	}
+	if closing {
+		to = min(to, front.X+front.W-cardCloseSize/2-2)
+	}
+	tag.MaxWidth(max(to-from, 0))
+	if right {
+		tag.Right(width - to)
+	} else {
+		tag.Left(from)
+	}
+}
+
+const (
+	// nameTagRise is how far the tag stands above the window, about half its
+	// height, and nameTagOut how far it sticks out beside it, as the icons do.
+	nameTagRise = 11
+	nameTagOut  = 6
+)
+
+var nameTagColor = ui.RGBA(18, 18, 22, 0.88)
 
 // The button that closes a card's windows: grey and see-through, so that
 // it shows over a window of any color without hiding much of it.

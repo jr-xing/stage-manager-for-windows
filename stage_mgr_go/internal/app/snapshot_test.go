@@ -119,6 +119,19 @@ func TestSnapshots(t *testing.T) {
 	// Of several apps, with their windows stacked, it fades as one.
 	d.sets[2].staged, d.sets[0].staged = false, true
 	shoot("strip-staged-set.png", s.view, 220, 1000, nil)
+	// Named, the cards tell what they are for, at rest and under the pointer.
+	d.sets[0].name, d.sets[1].name, d.sets[2].name = "论文 Paper", "Chrome tab group", "A name far too long to fit on its card"
+	shoot("strip-named.png", s.view, 220, 1000, nil)
+	shoot("strip-named-hover.png", s.view, 220, 1000, func(tt *ui.Tester) {
+		tt.Move(center(d.layout.cards[1]))
+	})
+	a.settings.Sides = map[string]settings.Side{d.mon.Device: settings.Right}
+	shoot("strip-named-right.png", s.view, 220, 1000, nil)
+	a.settings.Sides = nil
+	for _, set := range d.sets {
+		set.name = ""
+	}
+	shoot("namer.png", (&namer{a: a, d: d, hint: "Visual Studio Code + Google Chrome"}).view, namerWidth, namerHeight, nil)
 	d.sets[0].staged, a.settings.AllStages = false, false
 	// The badge of the stage's card as it is, and larger to see how it is made.
 	shoot("badge-large.png", func(c *ui.Context) {
@@ -383,6 +396,13 @@ func TestSnapshots(t *testing.T) {
 			}
 		}
 	}
+	// Windows that open join the stage, but for those of the apps listed.
+	sw.tab, sw.s.JoinStage, sw.s.OwnStage = 4, true, []string{"notepad"}
+	for _, l := range []i18n.Lang{i18n.English, i18n.SimplifiedChinese, i18n.Japanese} {
+		a.settings.Language = l
+		shoot(fmt.Sprintf("settings-join-%s.png", l), sw.view, 760, 700, nil)
+	}
+	sw.s.JoinStage, sw.s.OwnStage = false, nil
 	a.settings.Language = i18n.SimplifiedChinese
 	sw.tab = 1
 	shoot("settings-wide.png", sw.view, 1100, 600, nil)

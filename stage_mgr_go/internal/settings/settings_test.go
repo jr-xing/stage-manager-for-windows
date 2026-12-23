@@ -384,3 +384,35 @@ func TestNoKeepTogetherStaysEmpty(t *testing.T) {
 		t.Fatalf("cleared list loaded as %q", got.KeepTogether)
 	}
 }
+
+// Windows join the stage only once the user asks for it, but for the apps
+// listed as taking it, and the companions, which have a rule of their own.
+func TestJoinStage(t *testing.T) {
+	const chrome, word = `C:\Apps\chrome.exe`, `C:\Apps\WinWord.exe`
+	s := Default()
+	if s.Joins(chrome) {
+		t.Fatal("windows join the stage by default")
+	}
+	s.JoinStage = true
+	s = s.WithOwnStage(word, true).WithCompanion(`C:\Apps\TortoiseProc.exe`, true)
+	for exe, want := range map[string]bool{chrome: true, "": true, word: false, `D:\TortoiseProc.exe`: false} {
+		if got := s.Joins(exe); got != want {
+			t.Errorf("Joins(%q) = %v, want %v", exe, got, want)
+		}
+	}
+	st := NewStore(t.TempDir())
+	if err := st.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.Load(); !got.Equal(s) || !got.JoinStage || !got.OnOwnStage(word) {
+		t.Fatalf("loaded %+v", got)
+	}
+	c := s.Clone()
+	c.OwnStage[0] = "other"
+	if !s.OnOwnStage(word) {
+		t.Fatal("a clone shares the list")
+	}
+	if s = s.WithOwnStage(word, false); !s.Joins(word) {
+		t.Fatal("still listed once taken out")
+	}
+}
