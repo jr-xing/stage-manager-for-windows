@@ -168,6 +168,10 @@ type Settings struct {
 	// StageKey is that key, as "Alt+`" (DefaultStageKey). It is never
 	// StagesKey.
 	StageKey string `json:"stageKey"`
+	// RecentWindows has StageKey go through the windows from the one last
+	// used on, as Alt+Tab does, rather than in the order of the stage's
+	// list. It is on unless turned off.
+	RecentWindows bool `json:"recentWindows"`
 	// Accent is the color the overview's buttons take under the pointer:
 	// AccentDefault, the blue of the overview's ring; AccentNone, which
 	// keeps the borders they had; or a color, as "#rrggbb".
@@ -290,6 +294,7 @@ func Default() Settings {
 		StageKeys:          true,
 		StageKey:           DefaultStageKey,
 		StagesKey:          AltTab,
+		RecentWindows:      true,
 		Accent:             AccentDefault,
 		Quality:            Low,
 		LightFlights:       true,

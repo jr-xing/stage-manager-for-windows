@@ -240,6 +240,14 @@ func TestStageKeys(t *testing.T) {
 	if s := NewStore(dir).Load(); !s.SwitchStages || s.StageKey != "Ctrl+Alt+W" || s.StagesKey != AltTab {
 		t.Fatalf("switchStages %v, stageKey %q, stagesKey %q", s.SwitchStages, s.StageKey, s.StagesKey)
 	}
+	// Settings from before the order was a setting go by the last used.
+	if !NewStore(dir).Load().RecentWindows {
+		t.Fatal("settings without recentWindows loaded it off")
+	}
+	os.WriteFile(path, []byte(`{"recentWindows": false}`), 0o644)
+	if NewStore(dir).Load().RecentWindows {
+		t.Fatal("recentWindows turned off loaded on")
+	}
 	// Each may have the other's key, though not both the same.
 	os.WriteFile(path, []byte(`{"stageKey": "Alt+Tab", "stagesKey": "Alt+`+"`"+`"}`), 0o644)
 	if s := NewStore(dir).Load(); s.StageKey != AltTab || s.StagesKey != DefaultStageKey {

@@ -200,6 +200,8 @@ type App struct {
 		timer *time.Timer
 		prev  winapi.HWND
 	}
+	// used is the windows the user was in, the last first (noteUsed).
+	used []winapi.HWND
 	// closed is the window that last closed or hid on a stage, and when.
 	closed struct {
 		h  winapi.HWND

@@ -572,6 +572,7 @@ func (a *App) onForeground(h winapi.HWND) {
 		return
 	}
 	a.updateAutoHide()
+	a.noteUsed(catalog.RootOwner(h))
 	// Windows activates the next window while minimizing the old one. It
 	// must not pull a different group back onto the stage mid-restore.
 	if len(a.minimizing) > 0 {

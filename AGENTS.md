@@ -94,7 +94,7 @@ stage_mgr_go/
       iconfit.go      裁掉图标四周透明边
       peek.go         任务栏缩略图 peek 时临时放回被停放的窗口
       lineup.go       舞台窗口列表：舞台有多个窗口时在侧边栏顶部列出它们的 DWM 实时缩略图（不用 PrintWindow），指针下的小框按 `lineupLift` 放大、缩略图同步；点击移到最前、悬停关闭、右键收进侧边栏；开关是 `StageList`
-      stagekeys.go    两个动作的按键（`keyAction`）：切换舞台上的窗口（`StageKeys` 开关，默认开；`StageKey`，默认 Alt+`）和切换舞台（`SwitchStages` 开关，默认关；`StagesKey`，默认 Alt+Tab），加 Shift 反向，设置里点一下即可重录，录成对方的按键就互换（`giveKey`）；用 `mygo.GlobalShortcut`（RegisterHotKey），只有 Alt+Tab 走钩子；窗口按舞台窗口列表的顺序走，不按 z 序（每按一次 z 序都会变，只会在前两个之间来回）
+      stagekeys.go    两个动作的按键（`keyAction`）：切换舞台上的窗口（`StageKeys` 开关，默认开；`StageKey`，默认 Alt+`）和切换舞台（`SwitchStages` 开关，默认关；`StagesKey`，默认 Alt+Tab），加 Shift 反向，设置里点一下即可重录，录成对方的按键就互换（`giveKey`）；用 `mygo.GlobalShortcut`（RegisterHotKey），只有 Alt+Tab 走钩子；窗口默认从最近用过的开始（`RecentWindows`，`recentFirst`；使用顺序由 `onForeground` 记在 `a.used`，不用 z 序，置顶窗口在 z 序里总在最前），关掉后或按键没有修饰键时按舞台窗口列表的顺序
       stagetabs.go    Alt+Tab 的钩子（归哪个动作 `tabAction`、哪些显示器归我们 `shareTabs`）和切换舞台（`nextStage`，上一个舞台在前，`tabOrder`）
       switcher.go     屏幕中央的切换面板，切换舞台和切换舞台上的窗口共用：按住时逐个移动，松开才切换（`choice`，松开靠 `poll` 轮询按键），130ms 内松开不显示面板；舞台上的窗口用 DWM 实时缩略图，其他舞台用静帧
       naming.go       给舞台起名的小窗口（侧边栏不抢焦点，不能直接在卡片上输入）；名字存在 `stage.Display` 里（`stage/names.go`），由 `stripview.go: nameTag` 画在卡片上沿，只在内存里，和分组一样重启后不保留

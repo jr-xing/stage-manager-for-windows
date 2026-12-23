@@ -876,6 +876,11 @@ func (sw *settingsWindow) stagePane(c *ui.Context, f form, tr *i18n.Strings) {
 		})
 		sw.keyRow(c, f, tr, stagesKey, tr.SwitchStages, tr.SwitchStagesDesc)
 		sw.keyRow(c, f, tr, windowsKey, tr.StageKeys, tr.StageKeysDesc)
+		f.child(c, sw.s.StageKeys, tr.RecentWindows, tr.RecentWindowsDesc, func(f form) {
+			if ui.Switch(c, &sw.s.RecentWindows).Disabled(f.disabled).Changed() {
+				sw.apply()
+			}
+		})
 	})
 	f.section(c, tr.Grouping, func() {
 		f.row(c, tr.SplitWindows, tr.SplitWindowsDesc, func() {

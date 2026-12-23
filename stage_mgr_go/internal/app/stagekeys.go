@@ -244,12 +244,17 @@ func (a *App) nextWindow(key string, back bool) {
 	ws := slices.DeleteFunc(a.turns(d), func(w catalog.Window) bool {
 		return a.hidden(w) || !winapi.IsWindow(w.HWND)
 	})
-	w, ok := windowAfter(ws, catalog.RootOwner(fg), back)
+	cur, held := catalog.RootOwner(fg), modsHeld(key)
+	// A key with nothing to hold ends its choice at every press: from the
+	// window last used on, it would only ever swap two.
+	if a.settings.RecentWindows && held != nil {
+		ws = recentFirst(ws, a.used, cur)
+	}
+	w, ok := windowAfter(ws, cur, back)
 	if !ok {
 		return
 	}
 	debugf("stage key: %x %q of %d", w.HWND, w.Title, len(ws))
-	held := modsHeld(key)
 	if held == nil || !held() {
 		// Nothing is held to choose with, or no longer.
 		a.bringForward(w)
@@ -265,8 +270,41 @@ func (a *App) nextWindow(key string, back bool) {
 	a.openChoice(ch)
 }
 
-// turns is the windows on a display's stage in the order the keys go
-// through them: that of the list atop the strip, whose ring then moves tile
+// noteUsed puts the window the user came to before those they were in
+// earlier. The z-order would do, were it not for windows kept on top, which
+// are always first in it.
+func (a *App) noteUsed(h winapi.HWND) {
+	a.used = slices.DeleteFunc(a.used, func(x winapi.HWND) bool { return x == h })
+	a.used = slices.Insert(a.used, 0, h)
+	// Those closed since fall off the end.
+	a.used = a.used[:min(len(a.used), 100)]
+}
+
+// recentFirst is ws in the order Alt+Tab has windows in: cur, the one the
+// user is in, those in used, and the ones not used yet by their place in the
+// z-order.
+func recentFirst(ws []catalog.Window, used []winapi.HWND, cur winapi.HWND) []catalog.Window {
+	rank := func(w catalog.Window) int {
+		if w.HWND == cur {
+			return -1
+		}
+		if i := slices.Index(used, w.HWND); i >= 0 {
+			return i
+		}
+		return len(used)
+	}
+	ws = slices.Clone(ws)
+	slices.SortStableFunc(ws, func(x, y catalog.Window) int {
+		if d := rank(x) - rank(y); d != 0 {
+			return d
+		}
+		return frontFirst(x, y)
+	})
+	return ws
+}
+
+// turns is the windows on a display's stage in the order of the stage's
+// list, for the keys to go through: that of the list atop the strip, whose ring then moves tile
 // by tile. With the list turned off the order is remembered here, as the
 // z-order changes with every press and would only ever swap the front two.
 func (a *App) turns(d *display) []catalog.Window {

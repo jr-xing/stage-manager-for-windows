@@ -175,8 +175,11 @@ type Strings struct {
 	// while another program has the key (%s), and PressKey for the key while
 	// the settings wait for one.
 	StageKeys, StageKeysDesc, StageKeysTaken, PressKey string
-	Animation, Quality, QualityDesc                    string
-	Low, LowDesc, Medium, MediumDesc, High, HighDesc   string
+	// RecentWindows names that key going to the window last used first, which
+	// RecentWindowsDesc explains.
+	RecentWindows, RecentWindowsDesc                 string
+	Animation, Quality, QualityDesc                  string
+	Low, LowDesc, Medium, MediumDesc, High, HighDesc string
 	// LightFlights names flying windows at a lower resolution, which
 	// LightFlightsDesc explains.
 	LightFlights, LightFlightsDesc string

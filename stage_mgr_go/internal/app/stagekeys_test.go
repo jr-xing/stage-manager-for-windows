@@ -180,3 +180,51 @@ func TestAltTabDoesEither(t *testing.T) {
 		t.Fatalf("turned off: %v, taken %v", a.tabAction(), shared())
 	}
 }
+
+// Pressed and let go of, the key goes back and forth between the two windows
+// last used; held, it goes through every one. A window kept on top, first in
+// the z-order, waits its turn as any other.
+func TestRecentFirst(t *testing.T) {
+	ws := []catalog.Window{{HWND: 1, Z: 3}, {HWND: 2, Z: 0}, {HWND: 3, Z: 2}, {HWND: 4, Z: 1}}
+	a := &App{}
+	for _, h := range []winapi.HWND{2, 9, 3, 1, 3, 1} {
+		a.noteUsed(h)
+	}
+	if want := []winapi.HWND{1, 3, 9, 2}; !slices.Equal(a.used, want) {
+		t.Fatalf("used %v, want %v", a.used, want)
+	}
+	order := func(cur winapi.HWND) (got []winapi.HWND) {
+		for _, w := range recentFirst(ws, a.used, cur) {
+			got = append(got, w.HWND)
+		}
+		return got
+	}
+	for _, c := range []struct {
+		cur  winapi.HWND
+		want []winapi.HWND
+	}{
+		{1, []winapi.HWND{1, 3, 2, 4}},
+		// Its focus not told of yet.
+		{4, []winapi.HWND{4, 1, 3, 2}},
+		// From outside the stage.
+		{9, []winapi.HWND{1, 3, 2, 4}},
+	} {
+		if got := order(c.cur); !slices.Equal(got, c.want) {
+			t.Errorf("in %d: %v, want %v", c.cur, got, c.want)
+		}
+	}
+	if ws[0].HWND != 1 || ws[1].HWND != 2 {
+		t.Error("the stage's own order changed")
+	}
+	cur := winapi.HWND(1)
+	var got []winapi.HWND
+	for range 4 {
+		w, _ := windowAfter(recentFirst(ws, a.used, cur), cur, false)
+		cur = w.HWND
+		a.noteUsed(cur)
+		got = append(got, cur)
+	}
+	if want := []winapi.HWND{3, 1, 3, 1}; !slices.Equal(got, want) {
+		t.Errorf("quick presses went %v, want %v", got, want)
+	}
+}
