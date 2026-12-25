@@ -7,8 +7,9 @@ import (
 )
 
 // updateAutoHide hides the floating strip of the display the foreground
-// window is on, when that window is an exception or a full-screen app, and
-// shows the strips again otherwise. A hidden strip takes no pointer.
+// window is on, when that window is an exception over its cards or a
+// full-screen app, and shows the strips again otherwise. A hidden strip
+// takes no pointer.
 func (a *App) updateAutoHide() {
 	var hide *display
 	fg := winapi.Foreground()
@@ -26,20 +27,24 @@ func (a *App) updateAutoHide() {
 	}
 }
 
-// hidesSidebar reports whether a window is an app in the Exceptions tab's
-// companions list, or fills its display without a title bar or in a
-// full-screen state the shell reports. Apps that only keep their windows
+// hidesSidebar reports whether a window is over the strip's cards and of an
+// app in the Exceptions tab's companions list, or fills its display without
+// a title bar or in a full-screen state the shell reports. An exception
+// beside the cards leaves the strip out, as any other window does. Apps that only keep their windows
 // together do not count: File Explorer is one, and is in front all day.
 // The desktop fills its display too, and is left out.
 func (a *App) hidesSidebar(h winapi.HWND) bool {
 	if catalog.IsDesktop(h) {
 		return false
 	}
-	pid, _ := winapi.ProcessID(h)
-	if exe := winapi.ProcessPath(pid); exe != "" && a.settings.Companion(exe) {
-		return true
+	mon := winapi.MonitorFromWindow(h)
+	if d := a.displayByHandle(mon); d != nil && d.strip != nil && d.strip.under(winapi.FrameBounds(h)) {
+		pid, _ := winapi.ProcessID(h)
+		if exe := winapi.ProcessPath(pid); exe != "" && a.settings.Companion(exe) {
+			return true
+		}
 	}
-	full := winapi.MonitorInfo(winapi.MonitorFromWindow(h)).Monitor
+	full := winapi.MonitorInfo(mon).Monitor
 	r := winapi.WindowRect(h)
 	if r.Left > full.Left || r.Top > full.Top || r.Right < full.Right || r.Bottom < full.Bottom {
 		return false

@@ -406,6 +406,16 @@ func (s *strip) cardBand() winapi.Rect {
 	return b
 }
 
+// under reports whether a window with this frame is over the cards, or over
+// the strip at all while it has no cards.
+func (s *strip) under(frame winapi.Rect) bool {
+	band := s.cardBand()
+	if band.Empty() {
+		band = s.rect
+	}
+	return frame.Intersects(band)
+}
+
 // toScreen converts a rectangle in DIPs of the strip window to pixels on
 // the screen. With toLocal and toPixels it is where the strip's DIPs and
 // the screen's pixels meet (AGENTS.md, 坐标): nothing else scales by hand.

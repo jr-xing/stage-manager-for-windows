@@ -130,8 +130,9 @@ type display struct {
 	onStage []*group
 	turns   []winapi.HWND // the stage's windows as its keys last went through them (stagekeys.go)
 	covered bool          // a window on the stage covers the cards (floating mode)
-	// autoHidden is whether the foreground is a full-screen or excluded app
-	// on this display, which hides its strip (autohide.go).
+	// autoHidden is whether the foreground is a full-screen app on this
+	// display or an exception over its cards, which hides its strip
+	// (autohide.go).
 	autoHidden bool
 	// refill is set when the apps on the stage closed and left it empty,
 	// for the apps there before them to come back.
@@ -798,6 +799,9 @@ func (a *App) refresh() {
 		d.covered = a.covered(d)
 		debugf("display %s stage=%v strip=%d covered=%v", d.mon.Device, d.model.Stage(), len(d.sets), d.covered)
 	}
+	// Cards that came or went may have put an exception's window over them,
+	// or clear of them.
+	a.updateAutoHide()
 	a.syncCalm()
 	if len(want) > 0 {
 		a.media.capture(want, false, 3*time.Second, a.redraw)

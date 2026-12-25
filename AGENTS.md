@@ -81,6 +81,7 @@ stage_mgr_go/
     app/       Stage Manager for Windows 本体，全部运行在 MyGo 主线程
       app.go          App/display/group/set 结构、Start、显示器同步、refresh、初始舞台、游离/逃逸窗口
       events.go       WinEvent 处理、前台跟随、点击壁纸、指针轮询、Win+Tab 打开概览
+      autohide.go     全屏应用，或压在侧边栏卡片上的例外（随从）应用在前台时，隐藏浮动侧边栏（`AutoHideSidebar`，默认开）
       opening.go      新窗口去哪：`JoinStage`（默认关）打开时加入当前舞台而不是占用舞台（`opensOn`/`noteWindows`/`openOnStages`），`OwnStage` 里的应用除外；从任务栏还原的窗口不算新窗口，回到原来那组（`away`）
       drag.go         拖动窗口：拖到另一台显示器时那边的舞台让位、松手、拖进侧边栏、Win+Shift+方向键后的跟随
       carddrag.go     拖动卡片：松手去向（aim：回原位/侧边栏内排序/加入舞台/搬到另一台显示器的侧边栏）、让位布局、moveSet/reorder
