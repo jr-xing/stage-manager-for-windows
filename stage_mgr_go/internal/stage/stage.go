@@ -345,6 +345,74 @@ func (d *Display) Split(app string) {
 	d.sets = slices.Replace(d.sets, i, i+1, apart...)
 }
 
+// Part makes part, a window that was one of app's, an app of its own beside
+// it: on the stage with it, or in its set of the strip, under the same name.
+// A window moves between stages on its own even where the windows of its app
+// otherwise go together. An app the display does not have parts from nothing.
+func (d *Display) Part(app, part string) {
+	if !d.Has(app) || d.Has(part) {
+		return
+	}
+	beside := func(apps []string) []string {
+		if i := slices.Index(apps, app); i >= 0 {
+			return slices.Insert(apps, i+1, part)
+		}
+		return apps
+	}
+	d.stage = beside(d.stage)
+	for i := range d.sets {
+		d.sets[i] = beside(d.sets[i])
+	}
+	if n := d.names[app]; n != nil {
+		d.names[part] = n
+	}
+}
+
+// Below tells slot at of the strip by what is there: the first app in or
+// below it that is none of apps, or "" for the strip's end. It still tells
+// the slot once apps have moved, for Place.
+func (d *Display) Below(at int, apps []string) string {
+	for _, s := range d.sets[min(max(at, 0), len(d.sets)):] {
+		for _, a := range s {
+			if !slices.Contains(apps, a) {
+				return a
+			}
+		}
+	}
+	return ""
+}
+
+// Place makes apps off the stage one set of the strip, right above that of
+// the app below, or at the end for "", as when windows are dropped between
+// two cards. Apps on the stage stay there.
+func (d *Display) Place(apps []string, below string) {
+	apps = slices.DeleteFunc(slices.Clone(apps), d.OnStage)
+	if len(apps) == 0 {
+		return
+	}
+	d.drop(func(a string) bool { return slices.Contains(apps, a) })
+	at := d.setIndex(below)
+	if at < 0 {
+		at = len(d.sets)
+	}
+	d.sets = slices.Insert(d.sets, at, apps)
+	d.claimNames()
+}
+
+// Merge puts apps off the stage in the set of app into, as when windows are
+// dropped on a card. Apps on the stage stay there, and with into on the stage
+// or gone, nothing moves.
+func (d *Display) Merge(apps []string, into string) {
+	apps = slices.DeleteFunc(slices.Clone(apps), func(a string) bool { return d.OnStage(a) || a == into })
+	if len(apps) == 0 || d.OnStage(into) || d.setIndex(into) < 0 {
+		return
+	}
+	d.drop(func(a string) bool { return slices.Contains(apps, a) })
+	i := d.setIndex(into)
+	d.sets[i] = append(d.sets[i], apps...)
+	d.claimNames()
+}
+
 // Prune takes the apps that no longer show a window off the stage, once
 // the stage has settled. It returns the apps it took off.
 func (d *Display) Prune(visible func(app string) bool, now time.Time) []string {

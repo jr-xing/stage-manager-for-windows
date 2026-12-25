@@ -172,6 +172,13 @@ type Settings struct {
 	// used on, as Alt+Tab does, rather than in the order of the stage's
 	// list. It is on unless turned off.
 	RecentWindows bool `json:"recentWindows"`
+	// NewStage takes NewStageKey to give the window the user is in, or those
+	// selected in the stage's list, a stage of their own. It is on unless
+	// turned off, settings from before it included.
+	NewStage bool `json:"newStage"`
+	// NewStageKey is that key, as "Win+W" (DefaultNewStageKey). It is neither
+	// of the keys above, nor either with Shift.
+	NewStageKey string `json:"newStageKey"`
 	// Accent is the color the overview's buttons take under the pointer:
 	// AccentDefault, the blue of the overview's ring; AccentNone, which
 	// keeps the borders they had; or a color, as "#rrggbb".
@@ -243,6 +250,24 @@ type Settings struct {
 // Command.
 const DefaultStageKey = "Alt+`"
 
+// DefaultNewStageKey opens the widgets on Windows 11, which few use and the
+// taskbar opens as well.
+const DefaultNewStageKey = "Win+W"
+
+// NewStageKeyBeside returns key, or, where it is one of the two that go
+// through stages and windows, or Alt+Tab, which only those may be, another to
+// give a window a stage of its own with. Either goes back with Shift, so a
+// key that differs from it by that alone is taken as well.
+func NewStageKeyBeside(key, stageKey, stagesKey string) string {
+	bare := func(k string) string { return strings.Replace(k, "Shift+", "", 1) }
+	for _, k := range []string{key, DefaultNewStageKey, "Alt+Shift+N", "Alt+Shift+W"} {
+		if k != "" && k != AltTab && bare(k) != bare(stageKey) && bare(k) != bare(stagesKey) {
+			return k
+		}
+	}
+	return DefaultNewStageKey // not reached: two keys cannot take all three
+}
+
 // AltTab is the one key that is taken from Windows' own switcher, which
 // lists every window, and what StagesKey starts as.
 const AltTab = "Alt+Tab"
@@ -295,6 +320,8 @@ func Default() Settings {
 		StageKey:           DefaultStageKey,
 		StagesKey:          AltTab,
 		RecentWindows:      true,
+		NewStage:           true,
+		NewStageKey:        DefaultNewStageKey,
 		Accent:             AccentDefault,
 		Quality:            Low,
 		LightFlights:       true,
@@ -395,6 +422,7 @@ func (s Settings) Normalize() Settings {
 	if s.StageKey == s.StagesKey {
 		s.StageKey, s.StagesKey = DefaultStageKey, AltTab
 	}
+	s.NewStageKey = NewStageKeyBeside(strings.TrimSpace(s.NewStageKey), s.StageKey, s.StagesKey)
 	s.Accent = accent(s.Accent)
 	if !i18n.Known(s.Language) {
 		s.Language = i18n.Auto

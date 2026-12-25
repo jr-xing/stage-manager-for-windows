@@ -181,6 +181,10 @@ type App struct {
 	seen     map[winapi.HWND]sighting  // the windows listed (opening.go)
 	away     map[winapi.HWND][]string  // the apps a window minimized or on another desktop was with
 	lost     map[winapi.HWND]time.Time // when a window was first seen off every display, unparked
+	// alone is the windows told apart from the others of their app, whatever
+	// the settings say of it: the user moved them off a stage by themselves
+	// (apart.go).
+	alone map[winapi.HWND]bool
 
 	ready bool // the first stage is set
 	// hold is what has the stages to itself (switch.go): a switch, the
@@ -230,7 +234,7 @@ type App struct {
 	// stages, by keyAction (stagekeys.go). keying gives them back while the
 	// settings wait for another to be pressed, in the window keyingAt, which
 	// the hook of Alt+Tab reads on its own thread.
-	hotKeys  [stagesKey + 1]hotKey
+	hotKeys  [newStageKey + 1]hotKey
 	keying   bool
 	keyingAt atomic.Uintptr
 	// stageEscape is the key that leaves the switcher, while there is a
@@ -241,6 +245,13 @@ type App struct {
 	// (stagetabs.go).
 	unhookAltTab func()
 	tabsShared   atomic.Pointer[map[winapi.HMONITOR]bool]
+	// unhookWinChord gives the keys the shell keeps for itself back to it,
+	// winChord is the one of them that gives a window a stage of its own, if
+	// it is one, and recordChord is set while the settings wait for that key;
+	// the hook's thread reads both (newstagekey.go).
+	unhookWinChord func()
+	winChord       atomic.Pointer[winapi.Chord]
+	recordChord    atomic.Bool
 	// choice is the stage or the window being chosen with the keys, if any,
 	// and switcher the panel that shows it, made the first time it does
 	// (switcher.go).
@@ -308,6 +319,7 @@ func Start(o Options) *App {
 		seen:       map[winapi.HWND]sighting{},
 		away:       map[winapi.HWND][]string{},
 		lost:       map[winapi.HWND]time.Time{},
+		alone:      map[winapi.HWND]bool{},
 		queued:     map[*display]*switchRequest{},
 		minimizing: map[winapi.HWND]*minimizeTarget{},
 		calm:       map[winapi.HWND]bool{},
@@ -318,6 +330,7 @@ func Start(o Options) *App {
 	a.media.apply(a.settings)
 	a.grouping = a.settings.Clone()
 	a.cat.Splits = func(exe string) bool { return a.grouping.Splits(exe) }
+	a.cat.Alone = func(h winapi.HWND) bool { return a.alone[h] }
 	// Windows a crashed run left off the desktop come back first.
 	logToFile(o.DataDir)
 	a.park.Logf = debugf
@@ -882,6 +895,13 @@ func sameGrouping(x, y settings.Settings) bool {
 // with comes onto it.
 func (a *App) regroup() {
 	debugf("regroup: split=%v keep together %q", a.settings.SplitWindows, a.settings.KeepTogether)
+	// What the settings now say of an app holds for its windows moved off a
+	// stage by themselves too.
+	for _, w := range a.windows {
+		if a.alone[w.HWND] && a.grouping.Splits(w.Exe) != a.settings.Splits(w.Exe) {
+			delete(a.alone, w.HWND)
+		}
+	}
 	a.grouping = a.settings.Clone()
 	a.windows = a.cat.Windows()
 	now := time.Now()
@@ -895,24 +915,29 @@ func (a *App) regroup() {
 				ws = append(ws, w)
 			}
 		}
-		// An app was its program, a window of it, or what it is now; it
-		// becomes what its windows are now, front first.
-		d.model.Rekey(func(app string) []string {
-			var out []string
-			for _, w := range ws {
-				if (w.App == app || w.Program == app || catalog.Unit(w.Program, w.HWND) == app) && !slices.Contains(out, w.App) {
-					out = append(out, w.App)
-				}
-			}
-			if len(out) == 0 {
-				return []string{app}
-			}
-			return out
-		}, now)
+		d.model.Rekey(func(app string) []string { return unitsNow(ws, a.alone, app) }, now)
 		if !slices.Contains(a.restage, d) {
 			a.restage = append(a.restage, d)
 		}
 	}
+}
+
+// unitsNow is what an app of a stage or strip is now, front first, of the
+// windows ws of the display: it was its program, a window of it, or what it is
+// now, and becomes what its windows are. One that stands alone, moved off by
+// itself, is not the rest of its app's to take along.
+func unitsNow(ws []catalog.Window, alone map[winapi.HWND]bool, app string) []string {
+	var out []string
+	for _, w := range ws {
+		was := w.App == app || !alone[w.HWND] && (w.Program == app || catalog.Unit(w.Program, w.HWND) == app)
+		if was && !slices.Contains(out, w.App) {
+			out = append(out, w.App)
+		}
+	}
+	if len(out) == 0 {
+		return []string{app}
+	}
+	return out
 }
 
 // restageNext starts the switch that brings the windows of the next

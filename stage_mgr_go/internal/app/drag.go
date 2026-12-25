@@ -19,6 +19,8 @@ type drag struct {
 	h    winapi.HWND
 	from winapi.Rect // where it was as the move began
 	home *display    // the display it was on then
+	// snaps is whether Windows snaps windows dragged to a display's edge.
+	snaps bool
 	// at is the display it is over, since since; over the one whose stage
 	// made way for it, and stage what was on that stage.
 	at, over *display
@@ -33,7 +35,7 @@ func (a *App) startDrag(h winapi.HWND) {
 		a.drag.dwell.Stop()
 	}
 	home := a.displayByHandle(winapi.MonitorFromRect(winapi.FrameBounds(h)))
-	a.drag = &drag{h: h, from: winapi.WindowRect(h), home: home, at: home}
+	a.drag = &drag{h: h, from: winapi.WindowRect(h), home: home, at: home, snaps: winapi.SnapsAtEdges()}
 }
 
 // dragOver makes way for a window dragged onto another display, as macOS
@@ -91,7 +93,15 @@ func (a *App) dragOver() {
 func (a *App) windowMoved(h winapi.HWND) {
 	g := a.drag
 	moved := g != nil && g.h == h
+	// Dropped in a strip, unless it was a resize that ended over it, or
+	// Windows snapped the window at the edge the strip is by.
+	var into *display
+	var spot dropSpot
 	if moved {
+		cur := winapi.Cursor()
+		if d := a.stripUnder(cur); d != nil && a.takesDrag(d, cur) && !winapi.IsArranged(h) {
+			into, spot = d, d.strip.dropAt(d.strip.toLocal(cur))
+		}
 		// Where it was let go.
 		a.dragOver()
 	}
@@ -111,23 +121,19 @@ func (a *App) windowMoved(h winapi.HWND) {
 	if !ok {
 		return
 	}
-	if d := a.stripUnder(winapi.Cursor()); moved && d != nil {
-		switch {
-		case d != g.home && a.settings.HideInactive:
-			stage := g.stage
-			if d != g.over {
-				stage = a.heading(d)
-			}
-			a.leave(g.home, w)
-			a.sendAcross(d, w, stage)
-			return
-		case d == g.home && slices.Contains(a.heading(d), w.App):
-			// A resize that ends over the strip is no drag into it.
-			if r := winapi.WindowRect(h); r.W() == g.from.W() && r.H() == g.from.H() {
-				a.sendToStrip(d, w, g.from)
-				return
-			}
+	switch d := into; {
+	case d == nil:
+	case d != g.home:
+		stage := g.stage
+		if d != g.over {
+			stage = a.heading(d)
 		}
+		a.leave(g.home, w)
+		a.sendAcross(d, w, stage, spot)
+		return
+	case spot.ok:
+		a.sendToStrip(d, w, g.from, spot)
+		return
 	}
 	d := a.displayOf(w)
 	if d != g.home {
@@ -194,30 +200,43 @@ func (a *App) stripUnder(p winapi.Point) *display {
 	return d
 }
 
-// sendToStrip takes the app of a window dragged into a display's strip off
-// the stage, into a card of its own; the others stay. The window goes back
-// to where the drag began, for when its app returns.
-func (a *App) sendToStrip(d *display, w catalog.Window, from winapi.Rect) {
-	debugf("%q dragged into the strip", w.Title)
-	next := slices.DeleteFunc(a.heading(d), func(app string) bool { return app == w.App })
-	r := &switchRequest{d: d, next: next, activate: true}
+// sendToStrip takes a window dragged into a display's strip off the stage,
+// onto the card it was dropped on or into one of its own; the others stay. It
+// goes back to where the drag began, for when it returns.
+func (a *App) sendToStrip(d *display, w catalog.Window, from winapi.Rect, to dropSpot) {
+	debugf("%q dragged into the strip, %+v", w.Title, to)
+	home := from
+	if r := winapi.WindowRect(w.HWND); r.W() != from.W() || r.H() != from.H() {
+		// It was snapped or maximized there, and is so no more: it goes back
+		// to that part of the display at the size it has.
+		home = winapi.FitInto(winapi.Rect{Left: from.Left, Top: from.Top, Right: from.Left + r.W(), Bottom: from.Top + r.H()}, d.mon.Handle)
+	}
+	var homes map[winapi.HWND]winapi.Rect
 	if a.settings.HideInactive {
-		r.homes = map[winapi.HWND]winapi.Rect{w.HWND: from}
+		homes = map[winapi.HWND]winapi.Rect{w.HWND: home}
 	} else {
 		// Nothing is parked: the window goes back at once.
-		winapi.Move(w.HWND, from.Left, from.Top)
+		winapi.Move(w.HWND, home.Left, home.Top)
 	}
-	a.start(r)
+	a.sendOff(d, []winapi.HWND{w.HWND}, to, homes)
 }
 
-// sendAcross puts the app of a window dragged into the strip of another
-// display into a card there, and the stage there back as it was before
-// the window came over. The window moves onto that display, clear of the
-// strip, for when its app comes out of the card.
-func (a *App) sendAcross(d *display, w catalog.Window, stage []string) {
-	debugf("%q dragged into the strip of %s", w.Title, d.mon.Device)
+// sendAcross puts a window dragged into the strip of another display onto the
+// card there it was dropped on, or into one of its own, and the stage there
+// back as it was before the window came over. The window moves onto that
+// display, clear of the strip, for when it comes out of the card.
+func (a *App) sendAcross(d *display, w catalog.Window, stage []string, to dropSpot) {
+	debugf("%q dragged into the strip of %s, %+v", w.Title, d.mon.Device, to)
 	f := winapi.FitInto(w.Frame, d.mon.Handle)
 	winapi.Move(w.HWND, w.Rect.Left+f.Left-w.Frame.Left, w.Rect.Top+f.Top-w.Frame.Top)
-	next := slices.DeleteFunc(slices.Clone(stage), func(app string) bool { return app == w.App })
-	a.switchStage(d, next, 0, false, false)
+	app := w.App
+	// Only this window goes where it was dropped, not those of its app there
+	// already. A switch that runs names the apps as they are: they go along.
+	if !a.busy() && slices.ContainsFunc(a.windows, func(o catalog.Window) bool {
+		return o.App == w.App && o.HWND != w.HWND && a.displayOf(o) == d
+	}) {
+		app = a.standAlone(d, w)
+	}
+	next := slices.DeleteFunc(slices.Clone(stage), func(x string) bool { return x == app })
+	a.start(&switchRequest{d: d, next: next, drop: to, dropped: []string{app}})
 }

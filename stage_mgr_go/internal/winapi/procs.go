@@ -49,6 +49,8 @@ var (
 	procGetSystemMetrics         = user32.NewProc("GetSystemMetrics")
 	procGetCursorPos             = user32.NewProc("GetCursorPos")
 	procWindowFromPoint          = user32.NewProc("WindowFromPoint")
+	procIsWindowArranged         = user32.NewProc("IsWindowArranged")
+	procSystemParametersInfoW    = user32.NewProc("SystemParametersInfoW")
 	procEnumDisplayMonitors      = user32.NewProc("EnumDisplayMonitors")
 	procGetMonitorInfoW          = user32.NewProc("GetMonitorInfoW")
 	procMonitorFromRect          = user32.NewProc("MonitorFromRect")

@@ -215,7 +215,7 @@ func TestEveryActionDispatched(t *testing.T) {
 		return false
 	})
 	// Those with an entry point of their own instead.
-	own := map[action]bool{actOverview: true, actMove: true, actReorder: true}
+	own := map[action]bool{actOverview: true, actMove: true, actReorder: true, actDrop: true}
 	for act := action(0); act < actCount; act++ {
 		if own[act] {
 			continue
@@ -233,5 +233,5 @@ var actionByName = map[string]action{
 	"actPick": actPick, "actJoin": actJoin, "actSplit": actSplit,
 	"actClose": actClose, "actFront": actFront, "actUnstage": actUnstage,
 	"actKeepTogether": actKeepTogether, "actOverview": actOverview, "actMove": actMove,
-	"actReorder": actReorder, "actApart": actApart, "actName": actName,
+	"actReorder": actReorder, "actApart": actApart, "actName": actName, "actDrop": actDrop,
 }

@@ -39,6 +39,20 @@ type lineup struct {
 	tints    map[winapi.HWND]lineTint
 	sampling bool
 	wake     *time.Timer
+	// picked are the windows selected with Ctrl, for the key and the tiles'
+	// buttons and menus to act on together (apart.go).
+	picked []winapi.HWND
+	// drag is the tile held, or on its way back once let go.
+	drag tileDrag
+}
+
+// tileDrag is a tile of the list dragged down the strip, to a card or to a
+// gap between two (dropspot.go).
+type tileDrag struct {
+	h      winapi.HWND // 0 for none
+	dx, dy float32     // how far it is dragged
+	px, py float32     // where in it the pointer took hold
+	moved  bool        // the press became a drag, so it is no click
 }
 
 // lineTint is the background and the edge of the tile of a window, of the
@@ -153,8 +167,16 @@ func (s *strip) lineupView(c *ui.Context, l lineupLayout, ws []catalog.Window, d
 	want := map[winapi.HWND]thumbAt{}
 	defer func() { s.placeThumbs(want, dx) }()
 	if l.box.W <= 0 || d.inOverview {
-		s.line.shown = false
+		s.line.shown, s.line.picked = false, nil
+		s.endTileDrag()
 		return ui.Rect{}
+	}
+	gone := func(h winapi.HWND) bool {
+		return !slices.ContainsFunc(ws, func(w catalog.Window) bool { return w.HWND == h })
+	}
+	s.line.picked = slices.DeleteFunc(s.line.picked, gone)
+	if h := s.line.drag.h; h != 0 && gone(h) {
+		s.endTileDrag()
 	}
 	if !s.line.shown {
 		// The list comes in as the stage gets its second window, every
@@ -168,9 +190,18 @@ func (s *strip) lineupView(c *ui.Context, l lineupLayout, ws []catalog.Window, d
 	for _, g := range d.onStage {
 		names[g.app] = g.name
 	}
-	for i, t := range l.tiles {
+	// The tile being dragged comes last, over the others.
+	order := make([]int, len(l.tiles))
+	for i := range order {
+		order[i] = i
+	}
+	held := s.line.drag.h
+	slices.SortStableFunc(order, func(x, y int) int {
+		return int(b2f(ws[x].HWND == held)) - int(b2f(ws[y].HWND == held))
+	})
+	for _, i := range order {
 		w := ws[i]
-		op, area := s.lineTile(c, w, names[w.App], i, len(ws), t, l.thumbs[i], w.HWND == active, accent)
+		op, area := s.lineTile(c, w, names[w.App], i, ws, l.tiles[i], l.thumbs[i], w.HWND == active, accent)
 		want[w.HWND] = thumbAt{area: area, op: op}
 	}
 	if l.more.W > 0 {
@@ -193,21 +224,26 @@ func (s *strip) lineupView(c *ui.Context, l lineupLayout, ws []catalog.Window, d
 // less than half the gap on either side, and never reaches its neighbors.
 const lineupLift = 0.06
 
-// lineTile draws the tile of the i-th of n windows of the list at r, its
+// lineTile draws the tile of w, the i-th window of the list ws, at r, its
 // picture to show at thumb, and handles its input. It returns how far it
 // has faded in, which its picture follows, and where the picture goes as
 // the tile grows under the pointer.
-func (s *strip) lineTile(c *ui.Context, w catalog.Window, name string, i, n int, r, thumb ui.Rect, active bool, accent ui.Color) (float32, ui.Rect) {
-	a, d := s.a, s.d
+func (s *strip) lineTile(c *ui.Context, w catalog.Window, name string, i int, ws []catalog.Window, r, thumb ui.Rect, active bool, accent ui.Color) (float32, ui.Rect) {
+	a, d, n := s.a, s.d, len(ws)
 	tr := a.tr()
 	el := ui.Box(c.Key(w.HWND)).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).Radius(8).Cursor(ui.CursorPointer)
 	if !s.line.known[w.HWND] {
 		el.Jump("op", 0)
 	}
 	op := el.AnimateTo("op", 1, fadeQuick)
-	hovered := el.Hovered()
-	hot := el.AnimateTo("hot", b2f(hovered), fadeQuick)
+	clicked := s.dragTile(el, w, ws, r)
+	drag := &s.line.drag
+	dragged := drag.h == w.HWND && drag.moved
+	hovered := el.Hovered() && (drag.h == 0 || drag.h == w.HWND && !drag.moved)
+	hot := el.AnimateTo("hot", b2f(hovered || dragged), fadeQuick)
 	on := el.AnimateTo("on", b2f(active), fadeQuick)
+	picked := slices.Contains(s.line.picked, w.HWND)
+	sel := el.AnimateTo("sel", b2f(picked), fadeQuick)
 	// The tile takes its window's color once it is known, fading into it;
 	// a window of none, or of none yet, keeps the plain one. The active
 	// tile's edge is the accent either way.
@@ -216,16 +252,28 @@ func (s *strip) lineTile(c *ui.Context, w catalog.Window, name string, i, n int,
 		base, rim = tint.bg, tint.edge
 	}
 	base, rim = fadeColor(el, "bg", base), fadeColor(el, "edge", rim)
+	// Selected, it is filled with the accent, as a selected file is.
+	base = base.Mix(accent, 0.75*sel)
 	bg := base.Mix(ui.RGBA(255, 255, 255, float32(base.A)/255), 0.12*hot)
-	edge := rim.Mix(accent, on)
+	edge := rim.Mix(accent, max(on, sel))
 	// The tile grows around its center, and DWM's picture, which is not
 	// drawn with it, is grown the same way; lifted, it casts a deeper
 	// shadow.
 	k := 1 + lineupLift*hot
 	el.Background(bg).Border(1+on, edge).Shadow(0, 4+4*hot, 14+8*hot, 0, ui.RGBA(0, 0, 0, 0.3+0.15*hot)).
 		Scale(k, k).Opacity(op)
+	// Held, it moves with the pointer, inside the strip; let go where nothing
+	// takes it, it slides back.
+	var ox, oy float32
+	if dragged {
+		ox, oy = s.keepIn(r, drag.dx, drag.dy, k)
+		ox, oy = el.Jump("dx", ox), el.Jump("dy", oy)
+	} else {
+		ox, oy = el.AnimateTo("dx", 0, ui.Smooth), el.AnimateTo("dy", 0, ui.Smooth)
+	}
+	el.Translate(ox, oy)
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
-	lifted := ui.Rect{X: cx + (thumb.X-cx)*k, Y: cy + (thumb.Y-cy)*k, W: thumb.W * k, H: thumb.H * k}
+	lifted := ui.Rect{X: cx + (thumb.X-cx)*k + ox, Y: cy + (thumb.Y-cy)*k + oy, W: thumb.W * k, H: thumb.H * k}
 	title := w.Title
 	if title == "" {
 		title = name
@@ -235,13 +283,25 @@ func (s *strip) lineTile(c *ui.Context, w catalog.Window, name string, i, n int,
 	// technology reads it whole.
 	el.Description(title)
 
-	// The menu and the close button act on this window, which a card's
-	// request takes as a set of its own.
+	// A card's request takes this window as a set of its own. The menu and
+	// the buttons act on every window selected, should this be one of them, as
+	// they do on files.
 	one := func() *set {
 		return newSet([]*group{{app: w.App, windows: []catalog.Window{w}}})
 	}
-	if el.Clicked() {
+	all := func() *set { return s.pickedWith(w, ws) }
+	many := 1
+	if picked {
+		many = len(s.line.picked)
+	}
+	switch {
+	case !clicked:
+	case el.ClickModifiers()&ui.Ctrl != 0:
+		s.pick(w.HWND)
+	default:
 		debugf("lineup: %x %q clicked", w.HWND, title)
+		s.line.picked = nil
+		c.Invalidate()
 		a.request(actFront, d, one())
 	}
 	el.ContextMenu(func(m *ui.Menu) {
@@ -249,27 +309,32 @@ func (s *strip) lineTile(c *ui.Context, w catalog.Window, name string, i, n int,
 			a.request(actFront, d, one())
 		}
 		if m.Item(tr.SendToStrip).Chosen() {
-			a.request(actUnstage, d, one())
+			a.request(actUnstage, d, all())
 		}
-		if len(d.onStage) > 1 && m.Item(tr.MoveApart).Chosen() {
-			a.request(actApart, d, one())
+		if many < n && m.Item(tr.MoveApart).Chosen() {
+			a.request(actApart, d, all())
 		}
 		m.Separator()
 		if m.Item(tr.NameStage).Chosen() {
 			a.request(actName, d, one())
 		}
 		m.Separator()
-		if m.Item(tr.CloseWindow).Chosen() {
-			a.request(actClose, d, one())
+		label := tr.CloseWindow
+		if many > 1 {
+			label = tr.CloseWindows
+		}
+		if m.Item(label).Chosen() {
+			a.request(actClose, d, all())
 		}
 	})
 
 	el.Children(func() {
-		// The caption: the window's place in the list, as 1/2, and its
-		// title, and while the pointer is on the tile, a button that closes
-		// the window. The button keeps to the caption's end, out of the
-		// row: a title, which does not shrink below its text, would push it
-		// off the tile.
+		// The caption: the window's place in the list, as 1/2, a check once
+		// it is selected, and its title. While the pointer is on the tile, a
+		// button in the place of the first gives the window a stage of its
+		// own, and another at the caption's end closes it: far apart, neither
+		// is hit for the other. The latter keeps out of the row: a title,
+		// which does not shrink below its text, would push it off the tile.
 		place := fmt.Sprintf("%d/%d", i+1, n)
 		placeW := float32(8 + 6*len(place))
 		row := r.W - 2*lineupInset - 2
@@ -279,18 +344,30 @@ func (s *strip) lineTile(c *ui.Context, w catalog.Window, name string, i, n int,
 		}
 		ui.Row(c).Absolute().Left(lineupInset+1).Top(0).Size(row, lineupCaption).
 			AlignItems(ui.Center).Gap(5).Children(func() {
-			ui.Row(c).Size(placeW, 14).Shrink(0).Radius(4).Center().
-				Background(ui.RGBA(255, 255, 255, 0.14).Mix(accent, on)).Children(func() {
-				ui.Text(c, place).FontSize(10).Bold().TextColor(white).MaxLines(1)
-			})
-			text := lineupMuted.Mix(white, max(on, hot))
+			if hovered && many < n {
+				apartButton(c, placeW, accent, tr.MoveApart, func() { a.request(actApart, d, all()) })
+			} else {
+				ui.Row(c.Key("place")).Size(placeW, 14).Shrink(0).Radius(4).Center().
+					Background(ui.RGBA(255, 255, 255, 0.14).Mix(accent, on)).Children(func() {
+					if picked {
+						ui.Icon(c, checkIcon).FontSize(12).TextColor(white)
+					} else {
+						ui.Text(c, place).FontSize(10).Bold().TextColor(white).MaxLines(1)
+					}
+				})
+			}
+			text := lineupMuted.Mix(white, max(on, hot, sel))
 			t := ui.Text(c, title).FontSize(11).TextColor(text).MaxLines(1).MaxWidth(max(titleW, 0)).Shrink(1)
 			if active {
 				t.Bold()
 			}
 		})
 		if hovered {
-			b := closeButton(c, lineupCloseSize, ui.RGBA(255, 255, 255, 0.12), tr.CloseWindow, func() { a.request(actClose, d, one()) })
+			closing := tr.CloseWindow
+			if many > 1 {
+				closing = tr.CloseWindows
+			}
+			b := closeButton(c, lineupCloseSize, ui.RGBA(255, 255, 255, 0.12), closing, func() { a.request(actClose, d, all()) })
 			b.Absolute().Left(r.W - lineupInset - 1 - lineupCloseSize).Top((lineupCaption - lineupCloseSize) / 2)
 		}
 		// Under the picture, which covers it, the still the window last
@@ -321,6 +398,109 @@ func (s *strip) lineTile(c *ui.Context, w catalog.Window, name string, i, n int,
 		}
 	})
 	return op, lifted
+}
+
+// pick selects a window of the list, or no longer, as Ctrl+click does a file.
+func (s *strip) pick(h winapi.HWND) {
+	if i := slices.Index(s.line.picked, h); i >= 0 {
+		s.line.picked = slices.Delete(s.line.picked, i, i+1)
+	} else {
+		s.line.picked = append(s.line.picked, h)
+	}
+	debugf("lineup %s: picked %x", s.d.mon.Device, s.line.picked)
+	s.redraw()
+}
+
+// pickedWith is the windows an action on the tile of w is for, as a set of
+// their own: those selected in the list ws, if w is one of them, else w.
+func (s *strip) pickedWith(w catalog.Window, ws []catalog.Window) *set {
+	in := []catalog.Window{w}
+	if slices.Contains(s.line.picked, w.HWND) {
+		in = slices.DeleteFunc(slices.Clone(ws), func(x catalog.Window) bool { return !slices.Contains(s.line.picked, x.HWND) })
+	}
+	var groups []*group
+	for i, x := range in {
+		if n := len(groups); n > 0 && groups[n-1].app == x.App {
+			groups[n-1].windows = append(groups[n-1].windows, x)
+			continue
+		}
+		groups = append(groups, &group{app: x.App, windows: []catalog.Window{x}, z: i})
+	}
+	return newSet(groups)
+}
+
+// dragTile follows the tile el of w, at r in the list, as it is held, and
+// sends its window, or every one selected with it, where it is dropped. It
+// reports whether the tile was clicked rather than dragged.
+func (s *strip) dragTile(el ui.Element, w catalog.Window, ws []catalog.Window, r ui.Rect) (clicked bool) {
+	g := &s.line.drag
+	clicked = el.Clicked()
+	dx, dy, held := el.Dragged()
+	if held {
+		if g.h != w.HWND {
+			// Where in the tile the pointer is: it has not moved yet.
+			*g = tileDrag{h: w.HWND}
+			g.px, g.py, _ = el.PointerPosition()
+			g.px, g.py = g.px-dx, g.py-dy
+		}
+		g.dx, g.dy = g.dx+dx, g.dy+dy
+		if !g.moved && g.dx*g.dx+g.dy*g.dy > 64 {
+			g.moved = true
+			s.setDragging(true)
+		}
+		if g.moved {
+			s.setDrop(s.tileDrop(r))
+		}
+		return false
+	}
+	if g.h != w.HWND {
+		return clicked
+	}
+	moved, to := g.moved, s.drop
+	s.endTileDrag()
+	if moved && to.ok {
+		s.a.requestDrop(s.d, s.pickedWith(w, ws), to)
+	}
+	return clicked && !moved
+}
+
+// tileDrop is where the tile dragged from r would go, let go now: nowhere
+// over the list it is from.
+func (s *strip) tileDrop(r ui.Rect) dropSpot {
+	g := s.line.drag
+	x, y := r.X+g.px+g.dx, r.Y+g.py+g.dy
+	if inside(s.lineupHit, x, y, 0) {
+		return dropSpot{}
+	}
+	return s.dropAt(x, y)
+}
+
+// endTileDrag lets go of the tile held, if any.
+func (s *strip) endTileDrag() {
+	if s.line.drag.h == 0 {
+		return
+	}
+	s.line.drag = tileDrag{}
+	s.setDragging(false)
+	s.setDrop(dropSpot{})
+}
+
+// apartIcon is the mark of the button that gives a window a stage of its own:
+// an arrow out of a window.
+var apartIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4"/><path d="M14 4h6v6"/><path d="M20 4l-8.5 8.5"/></svg>`))
+
+// apartButton draws the button that gives a window of the list a stage of its
+// own, as wide as the place it stands in for.
+func apartButton(c *ui.Context, width float32, accent ui.Color, tip string, move func()) {
+	b := ui.Row(c.Key("apart")).Size(width, lineupCloseSize).Shrink(0).Radius(5).Center().Cursor(ui.CursorPointer).Label(tip)
+	hot := b.AnimateTo("hot", b2f(b.Hovered()), fadeQuick)
+	b.Background(ui.RGBA(255, 255, 255, 0.18).Mix(accent, hot))
+	if b.Clicked() {
+		move()
+	}
+	b.Children(func() {
+		ui.Icon(c, apartIcon).FontSize(12).TextColor(white)
+	})
 }
 
 // lineupCloseSize is the size of the button that closes a window of the
@@ -570,17 +750,4 @@ func (s *strip) overLineup(p winapi.Point) bool {
 func (a *App) bringForward(w catalog.Window) {
 	winapi.Activate(w.HWND)
 	a.redraw()
-}
-
-// apart gives the app of a window of the stage a stage of its own: the
-// others leave for the strip, as the set they were, name and all.
-func (a *App) apart(d *display, s *set) {
-	a.start(&switchRequest{d: d, next: []string{s.key}, focus: s.front().HWND, activate: true, unname: s.key})
-}
-
-// unstage sends the app of a window of the stage to the strip, leaving the
-// rest of the stage where it is.
-func (a *App) unstage(d *display, s *set) {
-	next := slices.DeleteFunc(a.heading(d), func(app string) bool { return app == s.key })
-	a.switchStage(d, next, 0, len(next) > 0, false)
 }

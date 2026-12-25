@@ -881,6 +881,7 @@ func (sw *settingsWindow) stagePane(c *ui.Context, f form, tr *i18n.Strings) {
 				sw.apply()
 			}
 		})
+		sw.keyRow(c, f, tr, newStageKey, tr.NewStage, tr.NewStageDesc)
 	})
 	f.section(c, tr.Grouping, func() {
 		f.row(c, tr.SplitWindows, tr.SplitWindowsDesc, func() {

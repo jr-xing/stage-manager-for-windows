@@ -65,11 +65,14 @@ stage_mgr_go/
 | `stripview.go` | `cardState`、`(*strip).view`、`(*strip).card`、`footer`、`dragPoses`、`windowStill`、`panel`/`showPanel`、`previousStage`/`previousMark`、`cardCloseSize` | 侧边栏界面：卡片、3D 透视、悬停、拖动、右键菜单、底部概览面板；悬停时最前窗口右上角出现圆形关闭按钮（`closeButton`，灰色半透明，指针移上去变红），点击 `actClose` 关掉整张卡片的窗口（组合里的全部），按钮画在卡片的窗口层里随卡片倾斜、缩放；上一个舞台（`stage.Display.Previous()`，任何方式离开舞台都算）的卡片套主题色虚线框（关掉主题色时为白色）（`settings.MarkPrevious`，默认开），虚线框画在卡片的窗口层里，随卡片倾斜、缩放，落地前不显示，几何在 `layout.go` 的 `markRect`；开了“侧边栏显示所有舞台”（`settings.AllStages`）后，台前的应用也是一张卡片（`set.staged`），画成“幽灵”：窗口层按 `StagedOpacity` 整体淡出（外层 `Opacity`、内层 `Cache()`，因为 MyGo 的不透明度是逐图形相乘，叠放的窗口会透出来）、按 `StagedGray` 在静帧上叠一张灰度副本（`windowStill` 的 `gray`，`Grayscale()` 只有开关），右下角带一个绿色对钩徽章（`stageBadge`：MyGo 没有径向渐变，所以用线性渐变的圆片（左上亮、右下深）、上下两道内阴影、上半部渐隐的白色高光和投在卡片上的阴影叠出玻璃质感，白色粗对钩下面垫一份深绿的副本做浮雕；位置 `layout.go: badgeRect` 取窗口层外框 `markRect` 的内侧下角，大小是应用图标的 0.55 倍（`badgeShare`），颜色取浅薄荷绿到系统绿（不用深绿，免得比幽灵本身还抢眼）、夹在侧边栏窗口里；它是正圆的，不放进窗口层的倾斜里（MyGo 里在倾斜的父层中再反向旋转不会抵消，只会再压扁一次，而整个跟着转会压成椭圆），而是用 `layout.go: turnedPoint` 算出卡片的那个角转过去之后的位置，再绕自己的中心转卡片倾斜角的一半（`badgeTurn`，带 `badgePerspective` 的透视）：既不平贴在倾斜的卡片旁边，又不会被压成椭圆；跟着卡片抬起，不跟着窗口层淡出，只随幽灵出现时弹出），指针移上去和点击都不切换而是左右震动一下（`shakeSpring`；指针“刚移上去”靠 `cardState.over` 判上升沿，`shakeGap`（800ms）内不重复，免得震动把卡片从指针下挪开又挪回来，在卡片边缘无限抖下去；`Jump("shake")` 之后 `AnimateTo` 弹回，表示“当前就是它”）、悬停不倾斜不抬起不拍照也没有关闭按钮，右键菜单没有“切换/加入”，但能“拆开组合”（`App.split`）；随从应用只在设置的“例外”页里选，卡片右键菜单不再有这一项，拖动只能在本侧边栏里排序（`carddrag.go: aimCard`） | 卡片动作不要直接改模型，走 `a.request`（无头测试靠 `App.act` 截获）；`d.sets` 此时含台前的卡片，“等待的卡片”用 `d.waiting()` 或跳过 `staged` |
 | `carddrag.go` | `cardDrag`、`aim`（`aimBack`/`aimSort`/`aimJoin`/`aimMove`）、`aimCard`、`cardDropAt`、`makeRoom`、`joinReach`、`crossReach`、`moveSet`、`reorder` | 拖卡片的去向：回原位、侧边栏内排序、加入舞台、搬到另一台显示器的侧边栏 | 让位布局与飞行层联动，改一处要连着手动验证 |
 | `drag.go` | `drag`、`startDrag`、`dragOver`、`windowMoved`、`followMoved`、`leave`、`stripUnder`、`sendToStrip`、`sendAcross`、`dwell` | 拖真实窗口：跨显示器时那边舞台让位、松手、拖进侧边栏、Win+Shift+方向键移动后的跟随 | 只有 `HideInactive` 打开时才停放，否则只更新列表 |
+| `dropspot.go` | `dropSpot`、`dropAt`、`takesDrag`、`atSnapEdge`/`snapEdge`、`resized`、`followDrop`/`setDrop`、`dropMark`、`gapAt` | 窗口或列表小框拖到侧边栏上会落到哪：卡片中部是加入那一组，卡片上下 `cardEdge` 和空隙是单独成一张；屏幕左右和上边缘 `snapEdge` 以内留给 Windows 贴靠；高亮卡片或画插入线 | 落点按 `d.layout` 算；侧边栏隐藏时由 `strip.poll` 在停留 `dragReveal` 后放出来，拖动窗口时屏幕边缘不再唤出侧边栏 |
 | `layout.go` | `stripLayout`、`layoutLineup`、`markRect`、`fitIn`、`mirror`、`panel`、`cardTilts`、`maxStacked`/`maxIcons`/`minCardScale` 等常量 | 纯几何：卡片位置与缩放、窗口叠放、图标位置、右侧镜像；`head` 让卡片避开侧边栏顶部的舞台窗口列表，`at`（设置 `CardsAt`，30%–70%，默认 50%）是卡片组中心在侧边栏上下的位置：卡片仍按整屏的 `at` 处摆放，离列表不到一个卡片间距时才往下让，让到保持一个间距为止、最多到列表下方剩余空间的 `at` 处（卡片少或列表短时不动；动的时候靠 `cardMotion` 滑过去）；`markRect` 是“上一个舞台”虚线框，跟随卡片倾斜和缩放；`scrollTo` 算出让某张卡片完整进入可视区（列表之下、面板之上）所需的最小滚动量 | 有单测（`layout_test.go`），规则先在这里写并与测试对齐 |
 | `media.go` | `media`、`still`、`capture`、`stillHeight`、`flyBudgets`、图标缓存（`icon`/`cachedIcon`/`shellIcon`） | 静帧（`PrintWindow`）与图标、内存预算（按 `Quality`）、`LightFlights`；图标先看是不是打包应用（UWP、商店应用）：`winapi.PackageAppID` 按进程、找不到程序时 `winapi.WindowAppID` 按窗口（挂起的 UWP 框架窗口）拿到 AppUserModelID，用 `shell:AppsFolder\<ID>` 取开始菜单/任务栏上的图标（打包应用的 exe 里多半没有图标，直接取会得到系统的通用程序图标）；否则取 exe 里最大的那张，再退到 shell、窗口图标 | `PrintWindow` 会等目标应用绘制，只能在 goroutine 里做，并且带超时 |
 | `iconfit.go` | `iconBounds` | 按 alpha 裁掉图标四周透明边 | 有单测 |
-| `lineup.go` | `lineup`、`lineThumb`、`lineTint`、`stageWindows`、`lineupFor`、`lineupView`/`lineTile`/`lineMore`、`placeThumbs`、`sampleTints`、`overLineup`、`bringForward`、`unstage`、`lineupLift`、`closeButton`（卡片和小框共用的圆形关闭按钮） | 舞台窗口列表（`settings.StageList`，默认开）：舞台有 2 个以上窗口时在侧边栏顶部从上到下列出独立的小框（外面不再包一层），每个小框是序号 `1/N` + 标题 + DWM 实时缩略图，应用图标在小框外侧的下角（与卡片一致，右侧侧边栏镜像到右下角；缩略图区域两侧让出图标那一列，免得 DWM 把图标盖住），当前窗口（`a.fg.prev`，否则最前的）用强调色描边；点击 `actFront`，悬停出现关闭按钮 `actClose`，右键可 `actUnstage`；小框在指针下按 `lineupLift`（6%）绕中心放大、阴影加深，DWM 缩略图同步放大；放不下时最后一行“还有 N 个”打开概览 | 缩略图是 DWM 画在侧边栏窗口之上的，MyGo 画的东西（包括 tooltip）会被盖住，所以不用 tooltip；位置每帧随 `reveal` 平移手动同步；顺序在帧间保持稳定（按应用、再按首次出现），点击改变 z 序时列表不跳；几何在 `layout.go` 的 `layoutLineup`，卡片经 `layoutStrip` 的 `head` 参数让出顶部 |
+| `lineup.go` | `lineup`、`lineThumb`、`lineTint`、`stageWindows`、`lineupFor`、`lineupView`/`lineTile`/`lineMore`、`placeThumbs`、`sampleTints`、`overLineup`、`bringForward`、`pick`/`pickedWith`、`dragTile`/`tileDrop`、`apartButton`、`lineupLift`、`closeButton`（卡片和小框共用的圆形关闭按钮） | 舞台窗口列表（`settings.StageList`，默认开）：舞台有 2 个以上窗口时在侧边栏顶部从上到下列出独立的小框（外面不再包一层），每个小框是序号 `1/N` + 标题 + DWM 实时缩略图，应用图标在小框外侧的下角（与卡片一致，右侧侧边栏镜像到右下角；缩略图区域两侧让出图标那一列，免得 DWM 把图标盖住），当前窗口（`a.fg.prev`，否则最前的）用强调色描边；点击 `actFront`，悬停出现移到新舞台 `actApart` 和关闭 `actClose` 按钮，右键可 `actUnstage`；按 Ctrl 点选多个（`picked`），按钮和菜单对它们一起生效；拖动小框（`tileDrag`）放到卡片上或卡片之间发出 `actDrop`；小框在指针下按 `lineupLift`（6%）绕中心放大、阴影加深，DWM 缩略图同步放大；放不下时最后一行“还有 N 个”打开概览 | 缩略图是 DWM 画在侧边栏窗口之上的，MyGo 画的东西（包括 tooltip）会被盖住，所以不用 tooltip；位置每帧随 `reveal` 平移手动同步；顺序在帧间保持稳定（按应用、再按首次出现），点击改变 z 序时列表不跳；几何在 `layout.go` 的 `layoutLineup`，卡片经 `layoutStrip` 的 `head` 参数让出顶部 |
 | `stagekeys.go` | `keyAction`/`keySetting`/`giveKey`、`wantedKey`、`syncStageKeys`、`pressKey`/`goThrough`、`nextWindow`、`noteUsed`/`recentFirst`、`turns`、`windowAfter`、`keyName`、`withShift`、`modsHeld`、`syncStageEscape` | 在前台窗口所在显示器的舞台窗口之间切换（`settings.StageKeys`，默认开）；按键是 `settings.StageKey`（默认 Alt+`），加 Shift 反向；切换舞台的按键 `settings.StagesKey` 也在这里注册，两者录成同一个时互换。修饰键还按着就打开 `switcher.go` 的选择，松开才切换；没有修饰键的按键（如 F8）直接切换。普通全局热键（`mygo.GlobalShortcut`），由 `syncHooks` 统一注册与释放；被别的程序占用时 `a.hotKeys[动作].lost` 为真，设置页的按键变红、说明换成 `StageKeysTaken`。设置页 `keyField` 点一下后等按键，期间 `a.keying` 先把两个热键都还回去，否则按下的键到不了设置窗口。激活前用 `winapi.MaskAlt` 发一个掩码键，免得松开 Alt 时弹出窗口菜单 | 默认最近用过的在前（`settings.RecentWindows`：`noteUsed` 在 `onForeground` 里记，`recentFirst` 排）；关掉后，或按键没有修饰键（每按一次就切换，只会在两个窗口间来回）时，顺序取自列表（`lineup.go: orderWindows`），列表关掉时记在 `display.turns` 里；切换、概览、最小化进行中时不响应；选择窗口期间另外注册“修饰键+Esc”用来取消，注册不上（如 Ctrl+Alt+Esc 已被占用）就没有取消；键名按美式布局（`VK_OEM_3`），别的布局上可能是另一个键 |
+| `apart.go` | `chosen`、`separate`、`standAlone`、`toNewStage`、`sendOff`、`pressNewStage`、`pickedOn`/`unpick`/`watchPicked` | 把用户指的窗口单独移出舞台；列表里选中的窗口（`lineup.picked`）何时清空：切换舞台、前台换到别的窗口、在别的程序里按下鼠标 | 要拆开同一应用的窗口时不能在切换进行中改模型，`separate` 会等切换结束（最多 `separateWait`）；`App.alone` 由 `catalog.Alone` 读取，窗口关闭后在 `noteWindows` 里清理 |
+| `newstagekey.go` | `syncNewStageKey`、`wantsChord`、`chordPressed`、`chordName`/`chordOf` | 移到新舞台的按键：先 `RegisterHotKey`，外壳占着的 Win 组合改用 `winapi.HookWinChord`；录入按键时也由钩子告诉设置窗口 | `wantsChord` 在钩子线程运行，只读原子变量；`syncWinDesktop` 新装钩子后会让它重装，后装的先被询问 |
 | `stagetabs.go` | `syncAltTab`、`shareTabs`/`tabsHere`、`tabAction`、`userMonitor`、`tabKey`、`nextStage`、`stagesOf`、`tabOrder` | 切换舞台（`settings.SwitchStages`，默认关；按键 `StagesKey`，默认 Alt+Tab）。两个动作里谁的按键是 Alt+Tab，`winapi.HookAltTab` 就替谁吞掉 Tab，`post` 到 `tabKey`，由 `switcher.go` 显示和收尾。顺序：正在去的舞台、正离开的、`stage.Recent`、其余按侧边栏 | 该显示器没有别的舞台（或舞台上不到两个窗口，看 Alt+Tab 归谁）、没有侧边栏或概览开着时，`tabsHere` 返回假，Alt+Tab 仍归 Windows（它在钩子线程里跑，只读 `tabsShared`）；Ctrl+Alt+Tab 永远归 Windows |
 | `switcher.go` | `choice`/`choiceItem`、`openChoice`/`stepChoice`/`pollChoice`/`finishChoice`/`endChoice`、`stageSet`、`switcher`、`showSwitcher`、`switcherDelay`/`switcherLinger` | 屏幕中央的切换面板，舞台和窗口共用。`poll` 里的 `pollChoice` 发现按键松开就走 `actPick`（舞台）或 `actFront`（窗口）；130ms 内松开不显示面板。面板布局是 `layout.go: layoutSwitcher`（一行最多 6 个，放不下先加长行再缩小）。台前窗口用 DWM 缩略图（`pictureOf`），其他舞台用卡片的静帧（`windowStill`） | 收起时先画成空的、点击穿透，`switcherLinger` 后才隐藏，否则下次显示会闪出上一次的画面；缩略图盖在 MyGo 内容之上，收起时先注销 |
 | `naming.go` | `namer`、`App.askName`、`setName` | 给一组应用起名的小窗口，回车保存、Esc 取消、留空去掉名字；关掉后焦点还给原来的窗口。卡片上的名字由 `stripview.go` 的 `nameTag` 画 | 名字的规则在 `stage/names.go` |
@@ -127,7 +130,7 @@ stage_mgr_go/
 
 ### 拖动真实窗口
 
-`EventSystemMoveSizeStart` → `startDrag`；跨到另一台显示器 → `dragOver`（等 `dwell` 后那边舞台让位）；`EventSystemMoveSizeEnd` → `windowMoved`：留在本显示器就保持，落到另一台就加入那边的舞台（`sendAcross`），松手在侧边栏带内则 `sendToStrip`。
+`EventSystemMoveSizeStart` → `startDrag`；跨到另一台显示器 → `dragOver`（等 `dwell` 后那边舞台让位）；`EventSystemMoveSizeEnd` → `windowMoved`：留在本显示器就保持，落到另一台就加入那边的舞台（`sendAcross`），松手在侧边栏带内则按 `dropAt` 的落点 `sendToStrip`（卡片上加入那一组，卡片之间单独成一张）。只改变大小（`resized`）不算移动；松手在屏幕边缘 `snapEdge` 以内、或窗口已被 Windows 贴靠（`winapi.IsArranged`）时不收进侧边栏。
 
 ### 拖动卡片
 
@@ -139,7 +142,7 @@ stage_mgr_go/
 
 ### 舞台窗口列表与取色
 
-`strip.stageWindows` 取舞台上的窗口（按应用上舞台的顺序、每个应用的窗口按首次出现，`StageList` 关掉时为空）→ `layoutLineup` 算每个小框和它的缩略图区域 → `lineupView` 画小框，`placeThumbs` 每帧按 `thumbAt` 摆放 DWM 缩略图（DWM 画在侧边栏窗口之上）→ 指针下的小框按 `lineupLift` 放大，缩略图同步放大。缩略图位置或大小变了 250ms 后、之后每 3s，`sampleTints` 用 `winapi.CaptureScreen` 复制屏幕上那块画面，`tint.go` 选主色（排除黑/白/灰），`tintFade` 渐变到新底色。点击发出 `actFront`（`bringForward`），悬停关闭按钮发出 `actClose`，右键发出 `actUnstage`（把应用收进侧边栏）。
+`strip.stageWindows` 取舞台上的窗口（按应用上舞台的顺序、每个应用的窗口按首次出现，`StageList` 关掉时为空）→ `layoutLineup` 算每个小框和它的缩略图区域 → `lineupView` 画小框，`placeThumbs` 每帧按 `thumbAt` 摆放 DWM 缩略图（DWM 画在侧边栏窗口之上）→ 指针下的小框按 `lineupLift` 放大，缩略图同步放大。缩略图位置或大小变了 250ms 后、之后每 3s，`sampleTints` 用 `winapi.CaptureScreen` 复制屏幕上那块画面，`tint.go` 选主色（排除黑/白/灰），`tintFade` 渐变到新底色。点击发出 `actFront`（`bringForward`），悬停按钮发出 `actApart`（移到新舞台）和 `actClose`，右键可发出 `actUnstage`（收进侧边栏），拖到卡片上或卡片之间发出 `actDrop`；这几个动作由 `apart.go` 的 `toNewStage`/`sendOff` 执行，位置随切换请求走（`switchRequest.drop`，在 `commit` 里用 `stage.Merge`/`Place` 落位）。
 
 ### 检查更新与重启
 
@@ -183,13 +186,14 @@ stage_mgr_go/
 
 | 包 / 文件 | 覆盖 |
 | --- | --- |
-| `stage` | 舞台与侧边栏规则、`Prune`/`Insert`/`Move`/`Split`，名字跟随、合并、拆开（`names_test.go`） |
+| `stage` | 舞台与侧边栏规则、`Prune`/`Insert`/`Move`/`Split`/`Part`/`Place`/`Merge`（`part_test.go`），名字跟随、合并、拆开（`names_test.go`） |
 | `settings` | 归一化、旧设置迁移、保存与读取 |
 | `i18n` | 四种语言字段齐全、格式动词一致 |
 | `update` | 版本号比较、解析 `.version`（带 BOM、换行、`v` 前缀）与失败情形（限流、404、不是版本号的页面）、系统代理（`ProxyServer`/`ProxyOverride`）解析、经代理请求、代理失效时直连 |
 | `app/layout` | 卡片布局、叠放、镜像、图标位置 |
 | `app/tint` | 主色：橙/蓝标题栏 + 彩色代码的深色编辑器、白底、灰/黑/白、零星彩色字；OKLCH 换算；不同色相底色明度一致；锁屏纯色判定 |
 | `app/lineup` | 舞台窗口列表的几何（放不下时“还有 N 个”）、卡片让出顶部、顺序稳定、点击/右键/关闭按钮发出的动作、关闭开关与概览时隐藏 |
+| `app/apart` | 选中的窗口怎么分成整个应用与单独的窗口、单独分出后的名字与分组、Ctrl 多选与按钮/菜单、小框拖放的落点、贴靠边缘、移动与调整大小的区分、Win 组合键的名字、按键冲突 |
 | `app/stripview` | 无头渲染卡片与面板，经 `App.act` 截获动作；上一个舞台的标记跟随切换、关掉设置后消失 |
 | `app/staged` | `AllStages`：`arrange` 把台前的卡片列在槽位里、切换不动卡片、开关来回；离场卡片在可视区外时 `reveal` 滚过去；台前卡片点击无反应、菜单里没有切换、只能排序；半透明与灰度的像素 |
 | `app/set` | 跨应用卡片的窗口顺序 |

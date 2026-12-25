@@ -97,6 +97,11 @@ func (a *App) noteWindows(now time.Time) map[*display][]string {
 			delete(a.away, h)
 		}
 	}
+	for h := range a.alone {
+		if !winapi.IsWindow(h) {
+			delete(a.alone, h)
+		}
+	}
 	return stages
 }
 

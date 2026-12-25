@@ -33,7 +33,7 @@ func (a *App) hookEvents() {
 
 // syncHooks installs or releases the keyboard and mouse hooks that take
 // shortcuts and clicks from Windows (Win+D/Win+M, the minimize button,
-// Win+Tab, Alt+Tab), and the stage's hot keys (stagekeys.go), each as the
+// Win+Tab, Alt+Tab, Win+W), and the stage's hot keys (stagekeys.go), each as the
 // settings, the displays and quitting ask. Whether a hook is wanted depends
 // on all three, so it runs after any of them changes: from syncDisplays,
 // which applySettings and every change of the displays go through, and from
@@ -45,6 +45,7 @@ func (a *App) syncHooks() {
 	a.syncWinTab()
 	a.syncAltTab()
 	a.syncStageKeys()
+	a.syncNewStageKey()
 	a.syncStageEscape()
 }
 
@@ -71,6 +72,12 @@ func (a *App) syncWinDesktop() {
 		log.Println("stagebar: taking Win+D/Win+M:", err)
 	} else {
 		a.unhookWinDesktop = unhook
+		// The hook last installed is asked first: that of a key the user chose
+		// goes in again after this one, which may be Win+M.
+		if a.unhookWinChord != nil {
+			a.unhookWinChord()
+			a.unhookWinChord = nil
+		}
 	}
 }
 
@@ -588,7 +595,12 @@ func (a *App) onForeground(h winapi.HWND) {
 			a.media.capture([]winapi.HWND{prev}, false, time.Second, a.redraw)
 		}
 	}
-	a.fg.prev = catalog.RootOwner(h)
+	if root := catalog.RootOwner(h); root != a.fg.prev {
+		// On to something else, the user has no more use for the selection in
+		// the stage's list.
+		a.fg.prev = root
+		a.unpick()
+	}
 	if a.settings.StageList {
 		// The list of the stage's windows rings the one the user is in.
 		a.redraw()
@@ -772,6 +784,7 @@ func (a *App) poll() {
 	now := time.Now()
 	a.watchTaskbar(cur)
 	a.pollChoice()
+	a.watchPicked(cur)
 	if a.settingsUI != nil {
 		a.settingsUI.pollKeying()
 	}

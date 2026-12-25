@@ -215,6 +215,7 @@ func (s *strip) view(c *ui.Context) {
 		if n == 0 && a.ready {
 			emptyHint(c, a.tr(), w, h)
 		}
+		s.dropMark(c, w, h)
 		for _, i := range order {
 			if b := s.card(c, d.sets[i], shown.cards[slots[i]]); b.W > 0 {
 				hits = append(hits, b)
@@ -491,7 +492,9 @@ func (s *strip) card(c *ui.Context, g *set, box ui.Rect) ui.Rect {
 	// notice of the pointer passing over them as they make room: they
 	// would lift, and capture their windows at full size for a switch that
 	// will not come, holding the main thread up mid-drag.
-	hovered := (st.dragging || el.Hovered() && a.cardDrag == nil) && !landing
+	hovered := (st.dragging || el.Hovered() && a.cardDrag == nil && s.line.drag.h == 0) && !landing
+	// A window dragged over it, to be dropped on it, lights it up.
+	taking := el.AnimateTo("taking", b2f(s.drop.ok && s.drop.into == g.key), fadeQuick)
 	// The pointer coming onto the stage's card shakes it too, as a click
 	// does: it has nothing to bring, and it says so before the click that
 	// would ask. The shake moves the card from under the pointer and back, so
@@ -523,7 +526,7 @@ func (s *strip) card(c *ui.Context, g *set, box ui.Rect) ui.Rect {
 		lift = 0.96
 	case st.dragging:
 		lift = 1.08
-	case live:
+	case live, s.drop.ok && s.drop.into == g.key:
 		lift = 1.045
 	}
 	lift = el.AnimateTo("lift", lift, ui.Snappy)
@@ -669,6 +672,12 @@ func (s *strip) card(c *ui.Context, g *set, box ui.Rect) ui.Rect {
 				s.previousMark(c, g, stack)
 				for i := len(stack) - 1; i >= 0; i-- {
 					windowStill(c, a, g, i, stack[i], gray)
+				}
+				if taking > 0 {
+					accent, _ := a.accent()
+					f := stack[0]
+					ui.Box(c.Key("taking")).Absolute().Left(f.X-3).Top(f.Y-3).Size(f.W+6, f.H+6).Radius(9).
+						Background(accent.Alpha(0.25)).Border(3, accent).Opacity(taking).PassThrough()
 				}
 				// While the pointer is on the card, a button on the top right
 				// corner of its front window, half out of it, closes the card's

@@ -97,6 +97,8 @@ var zhHans = Strings{
 	StageKeysTaken:    "%s 已被其他程序占用，在这里不起作用。点一下按键，换一个。",
 	RecentWindows:     "最近用过的窗口在前",
 	RecentWindowsDesc: "快速按一下就回到刚才用的窗口，与 Alt+Tab 一样。关闭后，按舞台窗口列表的固定顺序切换。",
+	NewStage:          "把窗口移到新舞台",
+	NewStageDesc:      "按下按键，当前窗口就单独占一个新舞台并切换过去，舞台上的其他窗口一起收进侧边栏。在舞台窗口列表里按住 Ctrl 点选多个窗口，可以一起移过去。默认的 Win+W 原本打开小组件，小组件仍可从任务栏打开。点一下按键可以换成别的。",
 	PressKey:          "请按下按键…",
 
 	Animation:        "动画",
@@ -159,7 +161,7 @@ var zhHans = Strings{
 	CloseWindow:      "关闭窗口",
 	CloseWindows:     "关闭全部窗口",
 	StageList:        "在侧边栏顶部列出舞台上的窗口",
-	StageListDesc:    "舞台上有多个窗口时，在侧边栏顶部从上到下列出它们的实时缩略图，当前窗口高亮。点击把窗口移到最前；悬停时可直接关闭；右键还能把它的应用收进侧边栏。",
+	StageListDesc:    "舞台上有多个窗口时，在侧边栏顶部从上到下列出它们的实时缩略图，当前窗口高亮。点击把窗口移到最前；悬停时可移到新舞台或关闭；按住 Ctrl 点击可选中多个一起操作。把小框往下拖到卡片上就加入那个舞台，拖到卡片之间则单独成一张卡片。",
 	StageListMore:    "还有 %d 个，点击查看全部",
 	BringToFront:     "移到最前",
 	SendToStrip:      "收进侧边栏",

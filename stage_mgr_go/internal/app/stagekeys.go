@@ -17,33 +17,45 @@ import (
 type keyAction uint8
 
 const (
-	noKey      keyAction = iota
-	windowsKey           // goes through the windows of the stage
-	stagesKey            // goes through the stages of the display
+	noKey       keyAction = iota
+	windowsKey            // goes through the windows of the stage
+	stagesKey             // goes through the stages of the display
+	newStageKey           // gives a window a stage of its own (newstagekey.go)
 )
-
-// other is the action a key would clash with.
-func (k keyAction) other() keyAction { return windowsKey + stagesKey - k }
 
 // keySetting is where the settings keep the key of an action, and whether
 // it is on.
 func keySetting(s *settings.Settings, k keyAction) (key *string, on *bool) {
-	if k == stagesKey {
+	switch k {
+	case stagesKey:
 		return &s.StagesKey, &s.SwitchStages
+	case newStageKey:
+		return &s.NewStageKey, &s.NewStage
 	}
 	return &s.StageKey, &s.StageKeys
 }
 
-// giveKey gives an action a key. Should the other action have it, or it with
+// giveKey gives an action a key. Should another action have it, or it with
 // Shift, the two trade keys: the one just asked for wins, and neither is
-// left without.
+// left without. Alt+Tab only goes through things, and a key with the Win key
+// that newStageKey had may be one only it can have (newstagekey.go): neither
+// is traded, and the one left without takes another.
 func giveKey(s *settings.Settings, k keyAction, name string) {
+	if k == newStageKey && name == settings.AltTab {
+		return
+	}
 	mine, _ := keySetting(s, k)
-	theirs, _ := keySetting(s, k.other())
-	if withShift(name) == withShift(*theirs) {
-		*theirs = *mine
+	was := *mine
+	if k == newStageKey && strings.Contains(was, "Win+") {
+		was = "Alt+Shift+N"
 	}
 	*mine = name
+	for _, o := range []keyAction{windowsKey, stagesKey, newStageKey} {
+		if theirs, _ := keySetting(s, o); o != k && withShift(name) == withShift(*theirs) {
+			*theirs = was
+		}
+	}
+	s.NewStageKey = settings.NewStageKeyBeside(s.NewStageKey, s.StageKey, s.StagesKey)
 }
 
 // hotKey is the key of an action while it is taken, "" otherwise. lost is
@@ -71,7 +83,7 @@ func (a *App) wantedKey(k keyAction) string {
 // lets the program a hot key goes to change the foreground. Alt+Tab, which it
 // does keep, is left to syncAltTab.
 func (a *App) syncStageKeys() {
-	var want [len(a.hotKeys)]string
+	var want [stagesKey + 1]string
 	// All that go are given back first, as the two may trade keys.
 	for _, k := range []keyAction{windowsKey, stagesKey} {
 		h := &a.hotKeys[k]

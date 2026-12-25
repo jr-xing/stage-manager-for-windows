@@ -259,6 +259,29 @@ func TestStageKeys(t *testing.T) {
 	}
 }
 
+func TestNewStageKey(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	for _, c := range []struct {
+		json, want string
+		on         bool
+	}{
+		// Settings from before there was one take it.
+		{`{"width": 240}`, DefaultNewStageKey, true},
+		{`{"newStage": false, "newStageKey": "Alt+N"}`, "Alt+N", false},
+		{`{"newStageKey": " "}`, DefaultNewStageKey, true},
+		// It is none of the other keys, with Shift or without, nor Alt+Tab.
+		{`{"newStageKey": "Alt+Tab", "stagesKey": "F8"}`, DefaultNewStageKey, true},
+		{`{"stageKey": "Win+W"}`, "Alt+Shift+N", true},
+		{`{"stageKey": "Win+Shift+W", "stagesKey": "Alt+N"}`, "Alt+Shift+W", true},
+	} {
+		os.WriteFile(path, []byte(c.json), 0o644)
+		if s := NewStore(dir).Load(); s.NewStageKey != c.want || s.NewStage != c.on {
+			t.Errorf("%s: %q, on %v", c.json, s.NewStageKey, s.NewStage)
+		}
+	}
+}
+
 func TestStageList(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")

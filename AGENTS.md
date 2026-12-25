@@ -68,6 +68,7 @@ stage_mgr_go/
       hooks.go        WinEvent 事件常量与 HookWinEvents
       keyboard.go     Win+Tab 低级键盘钩子（独立线程，只 post 回主线程；回调会被自己注入的按键重入，状态只用原子变量、不加锁，有单测）
       alttab.go       Alt+Tab 低级键盘钩子（设置里有哪个动作的按键是 Alt+Tab 时才装，录入按键期间也装）：同样只用原子变量；只吞 Tab 和选择中的 Esc，Alt 永远放行；松开 Alt 不由钩子报告，主线程用 `ModsDown` 轮询
+      winkey.go       Win+某键的低级键盘钩子（`HookWinChord`）：外壳自己占着、`RegisterHotKey` 拿不到的组合（默认的 Win+W）由它截下，设置里录入按键时也用它；同样只用原子变量
       minbutton.go    最小化按钮的低级鼠标钩子（独立线程，按下时用 WM_NCHITTEST 问是不是 HTMINBUTTON，是台前窗口就吞掉这次点击、只 post 回主线程）；也截任务栏上台前窗口的按钮（`SetTaskbarTargets`，按钮位置由 `app/peek.go: aimTaskbar` 用 UI Automation 提前列出）
       capture.go      PrintWindow 静帧、`CaptureScreen`（读 DWM 合成后的屏幕，舞台窗口列表取色用）；thumbnail.go 是 DWM 缩略图（自绘阴影、peek）
       taskbar.go      任务栏按钮（peek 用）；taskbarcorner.go 是 WindowsBuild / TaskbarCornerFree / IsTaskbar
@@ -84,6 +85,7 @@ stage_mgr_go/
       autohide.go     全屏应用，或压在侧边栏卡片上的例外（随从）应用在前台时，隐藏浮动侧边栏（`AutoHideSidebar`，默认开）
       opening.go      新窗口去哪：`JoinStage`（默认关）打开时加入当前舞台而不是占用舞台（`opensOn`/`noteWindows`/`openOnStages`），`OwnStage` 里的应用除外；从任务栏还原的窗口不算新窗口，回到原来那组（`away`）
       drag.go         拖动窗口：拖到另一台显示器时那边的舞台让位、松手、拖进侧边栏、Win+Shift+方向键后的跟随
+      dropspot.go     窗口（或舞台窗口列表的小框）拖到侧边栏上会落到哪：`dropSpot`（卡片上=加入那一组，卡片之间=单独成一张）、屏幕最边缘让给 Windows 贴靠（`snapEdge`）、移动与调整大小的区分（`resized`）、提示用的高亮和插入线（`dropMark`）
       carddrag.go     拖动卡片：松手去向（aim：回原位/侧边栏内排序/加入舞台/搬到另一台显示器的侧边栏）、让位布局、moveSet/reorder
       switch.go       舞台切换、真实窗口交接（handover）、切换排队/打断、卡片动作（action/request）
       flights.go      每台显示器一层的飞行层：静帧在卡片和舞台间飞行、阴影交接
@@ -94,9 +96,11 @@ stage_mgr_go/
       media.go        静帧（PrintWindow）与图标缓存、内存预算（Quality / LightFlights）
       iconfit.go      裁掉图标四周透明边
       peek.go         任务栏缩略图 peek 时临时放回被停放的窗口
-      lineup.go       舞台窗口列表：舞台有多个窗口时在侧边栏顶部列出它们的 DWM 实时缩略图（不用 PrintWindow），指针下的小框按 `lineupLift` 放大、缩略图同步；点击移到最前、悬停关闭、右键收进侧边栏；开关是 `StageList`
+      lineup.go       舞台窗口列表：舞台有多个窗口时在侧边栏顶部列出它们的 DWM 实时缩略图（不用 PrintWindow），指针下的小框按 `lineupLift` 放大、缩略图同步；点击移到最前、悬停时可移到新舞台或关闭、按 Ctrl 点选多个、右键有菜单、往下拖到卡片上或卡片之间；开关是 `StageList`
       stagekeys.go    两个动作的按键（`keyAction`）：切换舞台上的窗口（`StageKeys` 开关，默认开；`StageKey`，默认 Alt+`）和切换舞台（`SwitchStages` 开关，默认关；`StagesKey`，默认 Alt+Tab），加 Shift 反向，设置里点一下即可重录，录成对方的按键就互换（`giveKey`）；用 `mygo.GlobalShortcut`（RegisterHotKey），只有 Alt+Tab 走钩子；窗口默认从最近用过的开始（`RecentWindows`，`recentFirst`；使用顺序由 `onForeground` 记在 `a.used`，不用 z 序，置顶窗口在 z 序里总在最前），关掉后或按键没有修饰键时按舞台窗口列表的顺序
       stagetabs.go    Alt+Tab 的钩子（归哪个动作 `tabAction`、哪些显示器归我们 `shareTabs`）和切换舞台（`nextStage`，上一个舞台在前，`tabOrder`）
+      apart.go        把窗口单独移出舞台：移到新舞台（`toNewStage`）、收进侧边栏（`sendOff`），以及列表里按 Ctrl 选中的窗口（`picked`）。只动用户指的窗口：同一应用的窗口平时共用一张卡片时，先用 `App.alone` + `stage.Part` 把它单独分出来，直到窗口关闭
+      newstagekey.go  移到新舞台的按键（`NewStage` 开关，默认开；`NewStageKey`，默认 Win+W）：先试 RegisterHotKey，外壳占着的 Win 组合改用钩子
       switcher.go     屏幕中央的切换面板，切换舞台和切换舞台上的窗口共用：按住时逐个移动，松开才切换（`choice`，松开靠 `poll` 轮询按键），130ms 内松开不显示面板；舞台上的窗口用 DWM 实时缩略图，其他舞台用静帧
       naming.go       给舞台起名的小窗口（侧边栏不抢焦点，不能直接在卡片上输入）；名字存在 `stage.Display` 里（`stage/names.go`），由 `stripview.go: nameTag` 画在卡片上沿，只在内存里，和分组一样重启后不保留
       tint.go         舞台窗口列表小框的底色：从屏幕上该窗口的缩略图取色，排除黑/白/灰后按色相直方图找主色，标题栏/状态栏一带加权，再在 OKLCH 里压成同样深的底色（纯逻辑，有单测）
@@ -106,7 +110,7 @@ stage_mgr_go/
       settingsview.go 设置窗口：左侧导航（`nav`，窗口窄于 `compactBelow` 时只留图标）列出通用/侧边栏/舞台/所有窗口/例外/关于 六页，页名固定在内容上方；每行只有标题和控件，说明文字和各选项的解释放进标题后 ⓘ 的悬停提示（`form.title`），分组的说明同样（`form.group`）
       tray.go 托盘；debug.go 调试日志、看门狗、帧统计与主线程慢任务计时
       update.go       检查更新：启动 10s 后、之后每 6h 在 goroutine 里读 `.version`，有新版本时给托盘图标画红点、托盘菜单加第一项；设置窗口左侧导航的“关于”和页面按 `a.newer()` 画红点，页面同时显示本地版本和最新版本（`a.published`），旁边有立即再查一次的按钮（检查中置灰）
-      *_test.go       无头测试：layout、lineup、opening、naming、stripview、staged、set、corner、flights、phases、iconfit、peek、update、snapshot
+      *_test.go       无头测试：layout、lineup、apart、opening、naming、stripview、staged、set、corner、flights、phases、iconfit、peek、update、snapshot
 ```
 
 ## 核心流程：一次舞台切换
@@ -139,10 +143,10 @@ stage_mgr_go/
 
 ## 测试
 
-- 有单测的：`stage`、`settings`、`i18n`、`update`、`winapi/monitor`，以及 `app` 下的 `layout`、`lineup`、`opening`、`naming`、`stagekeys`、`stagetabs`、`tint`、`stripview`（无头渲染，通过 `App.act` 截获卡片动作）、`staged`（台前卡片、滚动到离场卡片、`arrange` 的分组、拆开台前的组）、`set`、`corner`、`flights`、`phases`（显式状态机的迁移表）、`iconfit`、`peek`、`update`（红点图标）、`snapshot`（要 `STAGEMANAGER_SNAPSHOT_DIR`）。
+- 有单测的：`stage`、`settings`、`i18n`、`update`、`winapi/monitor`，以及 `app` 下的 `layout`、`lineup`、`apart`（单独移出窗口、多选、拖放落点、Win 组合键）、`opening`、`naming`、`stagekeys`、`stagetabs`、`tint`、`stripview`（无头渲染，通过 `App.act` 截获卡片动作）、`staged`（台前卡片、滚动到离场卡片、`arrange` 的分组、拆开台前的组）、`set`、`corner`、`flights`、`phases`（显式状态机的迁移表）、`iconfit`、`peek`、`update`（红点图标）、`snapshot`（要 `STAGEMANAGER_SNAPSHOT_DIR`）。
 - `catalog`、`parking`、飞行动画、窗口交接**没有自动化测试**，改动后需要手动验证：
   - 固定模式和浮动模式各切换几次，包括快速连点打断正在进行的切换；
-  - 多显示器（不同 DPI）下切换、把窗口拖到另一台显示器、把窗口拖进侧边栏；
+  - 多显示器（不同 DPI）下切换、把窗口拖到另一台显示器、把窗口拖进侧边栏（卡片上、卡片之间、屏幕最边缘的贴靠、从贴靠或最大化状态拖下来）；
   - 拖卡片到桌面 / Shift+点击合并舞台，右键拆开组合；
   - `--quit` 和强杀后重启，确认所有窗口都回到桌面。
 - 动画类问题（闪烁、阴影跳变）靠录屏逐帧看，参考 `.codebuddy/plans/阴影嘭跳变分析_*.md` 的方法。

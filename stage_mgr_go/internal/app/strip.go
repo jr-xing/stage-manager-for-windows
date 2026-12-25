@@ -13,6 +13,10 @@ import (
 const (
 	edgeWidth = 2 // pixels at a display's edge that reveal a floating strip
 	autoHide  = 700 * time.Millisecond
+	// dragReveal is how long a window dragged over a floating strip that is
+	// away rests there before the strip comes out: one placed at the side of
+	// the display passes over it.
+	dragReveal = 200 * time.Millisecond
 )
 
 // strip is the window of one display's strip: transparent, above other
@@ -51,6 +55,10 @@ type strip struct {
 	previous string
 	// line is the list of the windows on the stage (lineup.go).
 	line lineup
+	// drop is where a window dragged over the strip would go, let go now, and
+	// overSince when it came over a floating strip that is away (dropspot.go).
+	drop      dropSpot
+	overSince time.Time
 	// near is how far the overview's panel shows as the pointer comes
 	// near it, 0 to 1. The poll measures it everywhere on the display,
 	// where the strip lets the pointer through and so hears nothing of it.
@@ -224,13 +232,22 @@ func (s *strip) poll(cur winapi.Point, now time.Time) {
 		s.a.freshenStage(s.d)
 	}
 	s.wasInside = inside
+	s.followDrop(cur)
 	if s.a.settings.Mode == settings.Floating {
 		m := s.d.mon.Monitor
 		x0 := m.Left
 		if s.placed {
 			x0 = m.Right - edgeWidth
 		}
-		if cur.X >= x0 && cur.X < x0+edgeWidth && cur.Y >= m.Top && cur.Y < m.Bottom {
+		// At the edge, a window being dragged is Windows' to snap: it brings
+		// the strip out from anywhere else over it, once it rests there.
+		over := s.a.takesDrag(s.d, cur)
+		if !over {
+			s.overSince = time.Time{}
+		} else if s.overSince.IsZero() {
+			s.overSince = now
+		}
+		if (s.a.drag == nil || !winapi.LeftButtonDown()) && cur.X >= x0 && cur.X < x0+edgeWidth && cur.Y >= m.Top && cur.Y < m.Bottom {
 			// Where another display lies beyond the edge, the pointer
 			// crosses it on its way there: it has to rest a moment.
 			if s.edgeSince.IsZero() {
@@ -244,7 +261,7 @@ func (s *strip) poll(cur winapi.Point, now time.Time) {
 			s.edgeSince = time.Time{}
 			// A window dragged over a strip that is out keeps it out,
 			// for the window to be dropped in.
-			if inside || onList || s.shown && s.a.drag != nil && s.rect.Contains(cur) {
+			if inside || onList || over && (s.shown || now.Sub(s.overSince) > dragReveal) {
 				s.lastInside = now
 			}
 		}
@@ -253,7 +270,9 @@ func (s *strip) poll(cur winapi.Point, now time.Time) {
 		if c := s.a.cardDrag; c != nil && c.aim == aimMove && c.to == s.d {
 			s.lastInside = now
 		}
-		want := now.Sub(s.lastInside) < autoHide || now.Before(s.holdUntil) || s.dragging ||
+		// So does what is selected in the stage's list, for as long as it is:
+		// the key that moves it is pressed with the pointer anywhere.
+		want := now.Sub(s.lastInside) < autoHide || now.Before(s.holdUntil) || s.dragging || len(s.line.picked) > 0 ||
 			(!s.d.covered && s.d.waiting() > 0 && s.a.ready)
 		s.setShown(want)
 		// The window hides only once the slide has stopped. Hidden while

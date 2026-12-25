@@ -177,7 +177,10 @@ type Strings struct {
 	StageKeys, StageKeysDesc, StageKeysTaken, PressKey string
 	// RecentWindows names that key going to the window last used first, which
 	// RecentWindowsDesc explains.
-	RecentWindows, RecentWindowsDesc                 string
+	RecentWindows, RecentWindowsDesc string
+	// NewStage names the key that gives a window a stage of its own, which
+	// NewStageDesc explains.
+	NewStage, NewStageDesc                           string
 	Animation, Quality, QualityDesc                  string
 	Low, LowDesc, Medium, MediumDesc, High, HighDesc string
 	// LightFlights names flying windows at a lower resolution, which
@@ -249,7 +252,7 @@ type Strings struct {
 	StageList, StageListDesc  string
 	StageListMore             string // %d: how many more
 	BringToFront, SendToStrip string
-	// MoveApart, of a window on the stage, leaves it there alone.
+	// MoveApart, of windows on the stage, leaves them there alone.
 	MoveApart string
 	// NameStage is the menus' item that names a card or the stage, with an
 	// ellipsis as it opens a window, whose title is NameStageTitle and whose

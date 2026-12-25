@@ -73,6 +73,9 @@ func (a *App) switchStage(d *display, next []string, focus winapi.HWND, activate
 // take over from that one.
 func (a *App) start(r *switchRequest) {
 	d, next, focus, activate, followed := r.d, r.next, r.focus, r.activate, r.followed
+	if d.strip != nil {
+		d.strip.line.picked = nil
+	}
 	// Not one gone since the request was queued (live, as the capture
 	// callback asks): a switch on a display no longer of ours, as one
 	// unplugged or given up in the settings, would act on its stale
@@ -346,9 +349,14 @@ type switchRequest struct {
 	// split is the app whose set breaks into sets of one app each as the
 	// stage changes (App.split), or "".
 	split string
-	// unname is the app that leaves the name of its set to the others as the
-	// stage changes (App.apart), or "".
-	unname string
+	// unname is the apps that leave the name of their set to the others as the
+	// stage changes (App.toNewStage).
+	unname []string
+	// dropped is the apps that leave the stage for the place in the strip they
+	// were dropped at, drop, rather than for the slot of a switch
+	// (App.sendOff). Their place is settled with the switch, as split is.
+	dropped []string
+	drop    dropSpot
 	// homes is where windows dragged into the strip go back to, where the
 	// drag began, should this switch send them off the stage. It is the
 	// request's, as split is: kept on the App, one left by a switch taken
@@ -381,10 +389,19 @@ func (r *switchRequest) commit(now time.Time) {
 	if r.split != "" {
 		r.d.model.Split(r.split)
 	}
-	if r.unname != "" {
-		r.d.model.Unname(r.unname)
+	for _, app := range r.unname {
+		r.d.model.Unname(app)
 	}
+	// The slot is told by the strip as it was shown.
+	below := r.d.model.Below(r.drop.at, r.dropped)
 	r.d.model.Switch(r.next, now)
+	switch {
+	case !r.drop.ok:
+	case r.drop.into != "":
+		r.d.model.Merge(r.dropped, r.drop.into)
+	default:
+		r.d.model.Place(r.dropped, below)
+	}
 }
 
 // runQueued starts a switch asked for while one ran, if any: first that of
@@ -448,17 +465,18 @@ const (
 	actOverview // asked for by the strip's button rather than a card
 	actMove     // the card was dropped in the strip of another display
 	actReorder  // the card was dragged up or down its strip
-	// A window of the list of the stage's windows (lineup.go), as a set
-	// of its own, asks for these.
+	// A window of the list of the stage's windows (lineup.go), or all of
+	// those selected there, as a set of their own, ask for these.
 	actFront   // to come in front of the others on the stage
-	actUnstage // for its app to leave the stage for the strip
+	actUnstage // to leave the stage for the strip
+	actDrop    // the same, for the place in the strip it was dropped at
 
 	// A card's menu asks for this, to keep the windows of its app
 	// together, or no longer.
 	actKeepTogether
-	// actApart, of a window of the stage, leaves its app on the stage alone,
-	// and actName, of a card or a window of the stage, asks for a name for
-	// its set.
+	// actApart, of windows of the stage, leaves them on the stage alone, and
+	// actName, of a card or a window of the stage, asks for a name for its
+	// set.
 	actApart
 	actName
 	// actCount marks the end, for the test that walks them all.
@@ -486,11 +504,11 @@ func (a *App) request(act action, d *display, s *set) {
 		case actFront:
 			a.bringForward(s.front())
 		case actUnstage:
-			a.unstage(d, s)
+			a.sendOff(d, s.handles(), dropSpot{}, nil)
 		case actKeepTogether:
 			a.toggleKeepTogether(s)
 		case actApart:
-			a.apart(d, s)
+			a.toNewStage(d, s.handles())
 		case actName:
 			a.askName(d, s)
 		default:
@@ -500,6 +518,17 @@ func (a *App) request(act action, d *display, s *set) {
 			debugf("card request %d has its own entry point", act)
 		}
 	})
+}
+
+// requestDrop sends the windows of s, dragged out of the list of display d's
+// stage, where they were dropped in its strip, once the frame is built. Tests
+// set App.act to see the request instead.
+func (a *App) requestDrop(d *display, s *set, to dropSpot) {
+	if a.act != nil {
+		a.act(actDrop, d, s)
+		return
+	}
+	post(func() { a.sendOff(d, s.handles(), to, nil) })
 }
 
 // pick puts the apps of a card on the stage, in place of those there.

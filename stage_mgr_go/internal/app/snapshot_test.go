@@ -239,6 +239,18 @@ func TestSnapshots(t *testing.T) {
 	a.settings.Sides = map[string]settings.Side{d.mon.Device: settings.Right}
 	shoot("strip-lineup-right.png", s.view, 220, 1000, nil)
 	a.settings.Sides = nil
+	// Windows selected in it, the pointer on another; and a window dragged
+	// over the strip, onto a card and between two.
+	s.line.picked = []winapi.HWND{stage[0].windows[0].HWND, stage[1].windows[0].HWND}
+	shoot("strip-lineup-picked.png", s.view, 220, 1000, func(tt *ui.Tester) {
+		tt.Move(center(layoutLineup(3, 220, 1000, false).tiles[1]))
+	})
+	s.line.picked = nil
+	s.drop = dropSpot{ok: true, into: d.sets[1].key}
+	shoot("strip-drop-card.png", s.view, 220, 1000, nil)
+	s.drop = dropSpot{ok: true, at: 1}
+	shoot("strip-drop-gap.png", s.view, 220, 1000, nil)
+	s.drop = dropSpot{}
 	// More windows than the list has room for, on a shorter display.
 	more := *stage[2]
 	for i := 0; i < 8; i++ {

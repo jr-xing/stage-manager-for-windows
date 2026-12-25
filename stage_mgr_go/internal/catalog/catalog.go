@@ -88,6 +88,9 @@ type Catalog struct {
 	// Splits, when set, tells by its executable whether each window of an
 	// app goes on and off the stage on its own.
 	Splits func(exe string) bool
+	// Alone, when set, tells of a window that goes on and off the stage on
+	// its own though the others of its app do not.
+	Alone func(h winapi.HWND) bool
 }
 
 // New returns a catalog. STAGEMANAGER_APP_FILTER, a comma-separated list of
@@ -214,7 +217,7 @@ func (c *Catalog) inspect(h, fg winapi.HWND, floating bool) (Window, bool) {
 		return Window{}, false
 	}
 	w.App, w.Program, w.Exe, w.PID = id.key, id.key, id.exe, id.pid
-	if c.Splits != nil && c.Splits(id.exe) {
+	if c.Splits != nil && c.Splits(id.exe) || c.Alone != nil && c.Alone(h) {
 		w.App = Unit(id.key, h)
 	}
 	return w, true

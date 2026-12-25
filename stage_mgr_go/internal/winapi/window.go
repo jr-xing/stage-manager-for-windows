@@ -416,3 +416,22 @@ func SetExStyleBits(h HWND, add, remove uint32) {
 	ex := (ExStyle(h) | add) &^ remove
 	procSetWindowLongPtrW.Call(uintptr(h), uintptr(int32ToUintptr(gwlExStyle)), uintptr(ex))
 }
+
+// IsArranged reports whether Windows has the window snapped to a part of its
+// display. It is false where Windows cannot tell, before Windows 10 1903.
+func IsArranged(h HWND) bool {
+	return procIsWindowArranged.Find() == nil && boolCall(procIsWindowArranged, uintptr(h))
+}
+
+// SnapsAtEdges reports whether Windows snaps a window dragged to the edge of
+// a display, as its settings have it.
+func SnapsAtEdges() bool {
+	const spiGetWinArranging, spiGetDockMoving = 0x0082, 0x0090
+	for _, what := range []uintptr{spiGetWinArranging, spiGetDockMoving} {
+		var on int32
+		if boolCall(procSystemParametersInfoW, what, 0, uintptr(unsafe.Pointer(&on)), 0) && on == 0 {
+			return false
+		}
+	}
+	return true
+}

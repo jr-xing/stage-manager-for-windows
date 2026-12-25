@@ -97,6 +97,8 @@ var en = Strings{
 	StageKeysTaken:    "Another program already uses %s, so it does nothing here. Click the key to choose another.",
 	RecentWindows:     "Last used windows first",
 	RecentWindowsDesc: "A quick press goes back to the window you were in before, as Alt+Tab does. Off, the windows keep the order of the stage's window list.",
+	NewStage:          "Move a window to a new stage",
+	NewStageDesc:      "Press the key to give the window you're in a stage of its own and go there; the other windows on the stage go to the sidebar together. Ctrl+click windows in the stage's window list to move several at once. The default, Win+W, takes the place of Widgets, which the taskbar still opens. Click the key to change it.",
 	PressKey:          "Press a key…",
 
 	Animation:        "Animation",
@@ -159,7 +161,7 @@ var en = Strings{
 	CloseWindow:      "Close window",
 	CloseWindows:     "Close all windows",
 	StageList:        "List the stage's windows atop the strip",
-	StageListDesc:    "When the stage has more than one window, small live thumbnails of them are listed top to bottom at the top of the strip, the active one highlighted. Click one to bring it to the front, hover to close it, or right-click to send its app to the strip.",
+	StageListDesc:    "When the stage has more than one window, small live thumbnails of them are listed top to bottom at the top of the strip, the active one highlighted. Click one to bring it to the front, or hover to move it to a new stage or close it. Ctrl+click selects several to act on together. Drag one down the strip to put it on a card, or between cards to give it its own.",
 	StageListMore:    "%d more, click to see all",
 	BringToFront:     "Bring to front",
 	SendToStrip:      "Send to strip",

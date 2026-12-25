@@ -75,7 +75,7 @@ func TestApart(t *testing.T) {
 	d.model.Init("a", now)
 	d.model.Switch([]string{"a", "b"}, now)
 	d.model.SetName("a", "Trip")
-	(&switchRequest{d: d, next: []string{"a"}, unname: "a"}).commit(now)
+	(&switchRequest{d: d, next: []string{"a"}, unname: []string{"a"}}).commit(now)
 	if d.model.Name("a") != "" || d.model.Name("b") != "Trip" || !slices.Equal(d.model.Stage(), []string{"a"}) {
 		t.Fatalf("a %q, b %q, stage %v", d.model.Name("a"), d.model.Name("b"), d.model.Stage())
 	}
