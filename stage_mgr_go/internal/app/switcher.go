@@ -378,7 +378,8 @@ func (sw *switcher) tile(c *ui.Context, s *set, i int, r ui.Rect, accent ui.Colo
 		}
 		ui.Row(c).Absolute().Left(switcherPad).Top(r.H-switcherCaption).Size(pic.W, switcherCaption).Center().Gap(6).Children(func() {
 			left := pic.W
-			for j, g := range s.apps[:min(len(s.apps), 3)] {
+			fit := max(int((pic.W-switcherTitle)/(switcherIcon+6)), 3)
+			for j, g := range s.apps[:min(sw.a.cardIcons(s), fit)] {
 				if icon := sw.a.media.cachedIcon(g.front()); icon != nil {
 					ui.Image(c.Key(j), icon).Size(switcherIcon, switcherIcon).Shrink(0)
 					left -= switcherIcon + 6

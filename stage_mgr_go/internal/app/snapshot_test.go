@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -113,6 +114,38 @@ func TestSnapshots(t *testing.T) {
 	a.settings.AllStages = true
 	d.sets[2].staged = true
 	shoot("strip-staged.png", s.view, 220, 1000, nil)
+	// Cards of many apps, showing as many icons as the settings allow, at rest
+	// and under the pointer, and the stage's own with its check over them.
+	few := d.sets
+	many := slices.Clone(groups)
+	for i, g := range groups[:3] {
+		more := *g
+		more.app += " 2"
+		w := g.windows[0]
+		a.media.stills[h] = a.media.stills[w.HWND]
+		w.HWND, w.App = h, more.app
+		more.windows = []catalog.Window{w}
+		h++
+		a.media.icons[more.app] = ui.NewBitmap(fakeIcon(i + 2))
+		many = append(many, &more)
+	}
+	d.sets = []*set{newSet(many[:4]), newSet(many[1:7]), newSet(append(slices.Clone(many[2:]), many[:2]...))}
+	d.sets[2].staged = true
+	for _, n := range []int{3, 5, settings.MaxCardIcons} {
+		a.settings.CardIcons = n
+		shoot(fmt.Sprintf("strip-icons-%d.png", n), s.view, 220, 1000, nil)
+		shoot(fmt.Sprintf("strip-icons-%d-hover.png", n), s.view, 220, 1000, func(tt *ui.Tester) {
+			tt.Move(center(d.layout.cards[1]))
+		})
+	}
+	a.settings.Sides = map[string]settings.Side{d.mon.Device: settings.Right}
+	shoot("strip-icons-right.png", s.view, 220, 1000, func(tt *ui.Tester) {
+		tt.Move(center(d.layout.cards[1]))
+	})
+	a.settings.Sides = nil
+	pop8 := &switcher{a: a, ch: &choice{d: d, stages: true, at: 1, items: []choiceItem{{key: d.sets[0].key}, {key: d.sets[1].key}, {key: d.sets[2].key}}}, scale: 1, l: layoutSwitcher(3, 1800, 900)}
+	shoot("overview-switcher-icons.png", pop8.view, int(pop8.l.w)+1, int(pop8.l.h)+1, nil)
+	a.settings.CardIcons, d.sets = settings.Default().CardIcons, few
 	// The switcher, over the stages: a few, and more than a row of them.
 	for _, n := range []int{4, 11} {
 		ch := &choice{d: d, stages: true, at: 1}

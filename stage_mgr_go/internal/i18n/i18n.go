@@ -123,6 +123,7 @@ type Strings struct {
 	Width                                    string
 	WidthValue                               string // %.0f: DIPs
 	IconSize, Spacing                        string
+	CardIcons                                string // the most app icons a card shows
 	CardsAt                                  string // how far down the strip the cards sit, as a share
 	Tilt, TiltDesc, TiltOff                  string
 	DefaultValue                             string // %s: the default value

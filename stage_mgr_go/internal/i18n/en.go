@@ -38,6 +38,7 @@ var en = Strings{
 	Width:        "Width",
 	WidthValue:   "%.0f px",
 	IconSize:     "Icon size",
+	CardIcons:    "Max icons per card",
 	Spacing:      "Card spacing",
 	CardsAt:      "Vertical position",
 	Tilt:         "3D perspective",

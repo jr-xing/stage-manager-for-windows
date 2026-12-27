@@ -222,6 +222,32 @@ func TestRightMirrorsLeft(t *testing.T) {
 	}
 }
 
+// A card shows as many icons as it is told to: a few a set way apart, and
+// more closer together, on the card still, on either side of the display.
+func TestIconRowKeepsToTheCard(t *testing.T) {
+	for _, card := range []ui.Rect{{X: 18, Y: 100, W: 160, H: 105}, {X: 18, Y: 100, W: 74, H: 48}} {
+		for _, right := range []bool{false, true} {
+			front := stackWindows(card, []float64{0.8}, right)[0]
+			three := iconRow(front, card, 3, 1, right)
+			for n := 1; n <= settings.MaxCardIcons; n++ {
+				row := iconRow(front, card, n, 1, right)
+				if len(row) != n || row[0] != three[0] {
+					t.Fatalf("right=%v: %d icons %+v, the first not at %+v", right, n, row, three[0])
+				}
+				last := row[n-1]
+				if n > 1 && (last.X < card.X-0.01 && right || last.X+last.W > card.X+card.W+0.01 && !right) {
+					t.Errorf("right=%v: the last of %d icons %+v is off the card %+v", right, n, last, card)
+				}
+				for i := 1; i < n; i++ {
+					if d := (row[i].X - row[i-1].X) * turnSign(right); d < 4 || d > row[i].W*0.62+0.01 {
+						t.Errorf("right=%v: icon %d of %d is %v from the one before", right, i, n, d)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestSlotAt(t *testing.T) {
 	l := layoutStrip(3, 200, 1000, 0, 20, defPanel, 0, 0.5, false)
 	c := l.cards

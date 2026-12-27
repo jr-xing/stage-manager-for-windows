@@ -40,6 +40,7 @@ var ja = Strings{
 	Width:        "幅",
 	WidthValue:   "%.0f ピクセル",
 	IconSize:     "アイコンのサイズ",
+	CardIcons:    "カードのアイコン数の上限",
 	Spacing:      "カードの間隔",
 	CardsAt:      "カードの縦位置",
 	Tilt:         "立体表示",

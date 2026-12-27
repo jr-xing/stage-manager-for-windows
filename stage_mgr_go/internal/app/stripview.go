@@ -698,11 +698,22 @@ func (s *strip) card(c *ui.Context, g *set, box ui.Rect) ui.Rect {
 			})
 		})
 		// The icons of a set's apps overlap a little, the first on top.
-		row := iconRow(stack[0], local, len(g.apps), float32(a.settings.IconScale), right)
+		row := iconRow(stack[0], local, a.cardIcons(g), float32(a.settings.IconScale), right)
 		ir := row[len(row)-1]
-		// The overlay spans the card, above the windows: it lets the
-		// pointer through to them, or the button that closes them would
-		// not know it is under the pointer, nor take its click.
+		// What goes over the windows spans the card, and lets the pointer
+		// through to them, or the button that closes them would not know it
+		// is under the pointer, nor take its click.
+		over := func() ui.Element {
+			return ui.Box(c).Absolute().Left(0).Top(0).Size(box.W, box.H).TransformOrigin(originX, 0.5).Scale(lift, lift).PassThrough()
+		}
+		over().Opacity(iconOp).Children(func() {
+			for i := len(row) - 1; i >= 0; i-- {
+				if icon := a.media.cachedIcon(g.apps[i].front()); icon != nil {
+					r := row[i]
+					ui.Image(c.Key(g.apps[i].app), icon).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H)
+				}
+			}
+		})
 		// The stage's card wears a green check, which is what makes the ghost
 		// read as the one that is open, and is not faded with its windows. It
 		// sits where the card's corner shows once the card is turned
@@ -711,31 +722,36 @@ func (s *strip) card(c *ui.Context, g *set, box ui.Rect) ui.Rect {
 		// one that lies flat beside a card at an angle looks pasted on: it
 		// turns about itself by a share of the card's turn (badgeTurn), which
 		// is not what the geometry says, and looks right. It pops in as the
-		// ghost comes. Built for every card, so that the ones after it keep
-		// their place in the tree as the stage comes and goes.
-		badge := ui.Box(c).Absolute().Left(0).Top(0).Size(box.W, box.H).
-			TransformOrigin(originX, 0.5).Scale(lift, lift).Opacity(shown * ghost).PassThrough()
-		badge.Children(func() {
+		// ghost comes, over the icons, as a long row of them reaches it. Built
+		// for every card, so that the ones after it keep their place in the
+		// tree as the stage comes and goes.
+		over().Opacity(shown * ghost).Children(func() {
 			b := badgeRect(stack, local, float32(a.settings.IconScale), right, ui.Rect{X: -box.X, W: d.viewW})
 			x, y := turnedPoint(b.X+b.W/2, b.Y+b.H/2, box.W, box.H, tilt, cardPerspective, right)
 			stageBadge(c, ui.Rect{X: x - b.W/2, Y: y - b.H/2, W: b.W, H: b.H}, 0.5+0.5*ghost, badgeTurn*tilt*sign)
 		})
-		overlay := ui.Box(c).Absolute().Left(0).Top(0).Size(box.W, box.H).TransformOrigin(originX, 0.5).Scale(lift, lift).Opacity(iconOp).PassThrough()
-		overlay.Children(func() {
-			for i := len(row) - 1; i >= 0; i-- {
-				if icon := a.media.cachedIcon(g.apps[i].front()); icon != nil {
-					r := row[i]
-					ui.Image(c.Key(g.apps[i].app), icon).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H)
-				}
-			}
-			// The name follows the icons toward the stage.
+		over().Opacity(iconOp).Children(func() {
+			// The name follows the icons toward the stage, or goes over them
+			// where they leave it no room in the strip.
 			label := ui.Text(c, g.title()).FontSize(12).Bold().TextColor(white).MaxLines(1).
-				Absolute().Top(ir.Y+ir.H-24).Background(pillColor).Padding(3, 9).Radius(11)
+				Absolute().Background(pillColor).Padding(3, 9).Radius(11)
+			end := ir.X + ir.W
+			beside, room := box.W-end, d.viewW-box.X-end
 			if right {
-				label.Right(box.W - ir.X + 4).MaxWidth(max(ir.X, 60))
-			} else {
-				end := ir.X + ir.W
-				label.Left(end + 4).MaxWidth(max(box.W-end, 60))
+				beside, room = ir.X, box.X+ir.X
+			}
+			switch {
+			case room < labelRoom:
+				label.Top(ir.Y - 26).MaxWidth(box.W)
+				if right {
+					label.Right(0)
+				} else {
+					label.Left(0)
+				}
+			case right:
+				label.Top(ir.Y + ir.H - 24).Right(box.W - ir.X + 4).MaxWidth(max(beside, 60))
+			default:
+				label.Top(ir.Y + ir.H - 24).Left(end + 4).MaxWidth(max(beside, 60))
 			}
 			op := float32(0)
 			if hovered && !st.dragging {
@@ -745,8 +761,7 @@ func (s *strip) card(c *ui.Context, g *set, box ui.Rect) ui.Rect {
 		})
 		// The name the user gave the set stays plain on the stage's own card,
 		// whose windows and icons fade: it is the one to tell where one is.
-		named := ui.Box(c).Absolute().Left(0).Top(0).Size(box.W, box.H).TransformOrigin(originX, 0.5).Scale(lift, lift).Opacity(shown).PassThrough()
-		named.Children(func() {
+		over().Opacity(shown).Children(func() {
 			if g.name != "" {
 				nameTag(c, g.name, stack[0], box.W, right, live && !st.dragging)
 			}
@@ -757,6 +772,10 @@ func (s *strip) card(c *ui.Context, g *set, box ui.Rect) ui.Rect {
 	}
 	return el.Bounds()
 }
+
+// labelRoom is what the label of a card's apps needs beside their icons, up
+// to the edge of the strip: 60 DIPs, a gap, and what a lifted card grows.
+const labelRoom = 72
 
 // nameTag draws the name the user gave a card's set on the top edge of its
 // front window, front, from its outer corner toward the stage, across the

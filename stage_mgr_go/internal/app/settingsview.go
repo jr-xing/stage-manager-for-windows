@@ -30,6 +30,7 @@ type settingsWindow struct {
 	// whole steps of the setting. The other sliders set their settings
 	// in s, which apply rounds as the settings keep them.
 	tilt  float64
+	icons float64 // the icons of a card, likewise
 	login bool
 	icon0 *ui.Bitmap
 	// fileIcons are the icons of the companions listed by path, by path.
@@ -102,6 +103,7 @@ func (sw *settingsWindow) load() {
 	}
 	sw.quality = slices.Index(qualities, sw.s.Quality)
 	sw.tilt = float64(sw.s.Tilt)
+	sw.icons = float64(sw.s.CardIcons)
 }
 
 // percent labels a share as a percentage.
@@ -645,6 +647,15 @@ func (sw *settingsWindow) stripPane(c *ui.Context, f form, tr *i18n.Strings) {
 		f.row(c, tr.IconSize, "", func() {
 			if f.slider(c, tr, &sw.s.IconScale, settings.MinIconScale, settings.MaxIconScale, 0, def.IconScale, percent) {
 				sw.apply()
+			}
+		})
+		f.row(c, tr.CardIcons, "", func() {
+			count := func(v float64) string { return fmt.Sprint(int(math.Round(v))) }
+			if f.slider(c, tr, &sw.icons, settings.MinCardIcons, settings.MaxCardIcons, 1, float64(def.CardIcons), count) {
+				if n := int(math.Round(sw.icons)); n != sw.s.CardIcons {
+					sw.s.CardIcons = n
+					sw.apply()
+				}
 			}
 		})
 		steps := func(v float64) string {

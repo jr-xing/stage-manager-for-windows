@@ -5,7 +5,20 @@ import (
 	"testing"
 
 	"github.com/e1roy/stage_manager_for_windows/internal/catalog"
+	"github.com/e1roy/stage_manager_for_windows/internal/settings"
 )
+
+// A card shows the icons of as many of its apps as the settings allow.
+func TestCardIcons(t *testing.T) {
+	a := &App{settings: settings.Default()}
+	s := newSet(groupsOfApps("a", "b", "c", "d", "e"))
+	for most, want := range map[int]int{1: 1, 3: 3, 5: 5, 8: 5} {
+		a.settings.CardIcons = most
+		if got := a.cardIcons(s); got != want {
+			t.Errorf("at most %d icons: a card of 5 apps shows %d, want %d", most, got, want)
+		}
+	}
+}
 
 // A card shows every app of its set, and the windows it shows overlap as
 // they do on the desktop, so that they keep their order as they fly home.

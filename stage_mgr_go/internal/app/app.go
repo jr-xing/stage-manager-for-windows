@@ -109,6 +109,11 @@ func (s *set) title() string {
 	return strings.Join(out, " + ")
 }
 
+// cardIcons is how many icons the card of a set shows, of its first apps.
+func (a *App) cardIcons(s *set) int {
+	return min(len(s.apps), a.settings.CardIcons)
+}
+
 // waiting counts the cards of apps off the stage: those a click brings on
 // it, as the strip may list the stage's own card too.
 func (d *display) waiting() int {

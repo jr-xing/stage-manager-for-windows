@@ -121,7 +121,7 @@ Download the installer from [Releases](https://github.com/e1roy/stage-manager-fo
 | Pane | What's there |
 | --- | --- |
 | General | Language, open at login, per-display strip on/off, side and Identify; recover off-screen windows |
-| Sidebar | Fixed/Floating style, width, icon size, spacing, card position, 3D perspective; stage window list, previous-stage outline, list every stage (opacity, grayscale) |
+| Sidebar | Fixed/Floating style, width, icon size, most icons per card (1–8, 3 by default), spacing, card position, 3D perspective; stage window list, previous-stage outline, list every stage (opacity, grayscale) |
 | Stage | Hide windows off the stage, click desktop to clear, minimize to the sidebar, the keys that switch stages and windows and move a window to a new stage, separate windows of the same app and its exception list, animation speed/quality, lighter animation on high-DPI displays |
 | All Windows | Win+Tab, panel width/height/opacity/blur, corner button width, highlight color |
 | Exceptions | Where new windows open, apps that always open on a new stage, companion apps |

@@ -39,6 +39,7 @@ var zhHant = Strings{
 	Width:        "寬度",
 	WidthValue:   "%.0f 像素",
 	IconSize:     "圖示大小",
+	CardIcons:    "每張卡片最多圖示數",
 	Spacing:      "卡片間距",
 	CardsAt:      "卡片垂直位置",
 	Tilt:         "立體透視",

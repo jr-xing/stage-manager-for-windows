@@ -23,7 +23,6 @@ const (
 	tiltStep        = 4 // degrees a resting card turns for each step of the tilt setting: the default 6 turns it 24°
 	cardPerspective = 640
 	maxStacked      = 3
-	maxIcons        = 3 // icons a card of several apps shows
 	// The cards keep clear of a band at the bottom of the strip, where the
 	// panel that opens the overview shows, footerInset above the strip's
 	// bottom edge and as far below the cards.
@@ -316,11 +315,20 @@ func iconRect(front ui.Rect, card ui.Rect, iconScale float32, right bool) ui.Rec
 }
 
 // iconRow places the icons of a card's first n apps, which overlap a
-// little, from the first app's in the corner toward the stage.
+// little, from the first app's in the corner toward the stage. More than the
+// card is wide enough for overlap further, to end where it does.
 func iconRow(front ui.Rect, card ui.Rect, n int, iconScale float32, right bool) []ui.Rect {
 	ir := iconRect(front, card, iconScale, right)
-	step := ir.W * 0.62 * turnSign(right)
-	out := make([]ui.Rect, min(n, maxIcons))
+	step := ir.W * 0.62
+	if n > 1 {
+		room := card.X + card.W - ir.X - ir.W
+		if right {
+			room = ir.X - card.X
+		}
+		step = min(step, max(room, 0)/float32(n-1))
+	}
+	step *= turnSign(right)
+	out := make([]ui.Rect, n)
 	for i := range out {
 		out[i] = ir
 		out[i].X += float32(i) * step
@@ -627,8 +635,11 @@ const (
 	switcherPad     = 12
 	switcherCaption = 34
 	switcherIcon    = 16
-	switcherGap     = 4
-	switcherMargin  = 14
+	// switcherTitle is what a stage's icons leave of the caption for what it
+	// is called, but for the first three.
+	switcherTitle  = 64
+	switcherGap    = 4
+	switcherMargin = 14
 	// switcherRow is how many tiles go in a row before a second begins: more
 	// are a long way for the eye, though there is room.
 	switcherRow = 6

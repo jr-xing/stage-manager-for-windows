@@ -65,6 +65,10 @@ const (
 	WidthStep    = 10
 	MinIconScale = 0.6
 	MaxIconScale = 1.6
+	// A card shows the icon of one of its apps at least; past MaxCardIcons,
+	// they are too close together to tell apart.
+	MinCardIcons = 1
+	MaxCardIcons = 8
 	MaxTilt      = 10
 	MaxSpacing   = 80
 	// The cards sit from a little above the middle of a strip to well
@@ -125,6 +129,9 @@ type Settings struct {
 	MinimizeToStrip bool `json:"minimizeToStrip"`
 	// IconScale sizes the app icons on the cards.
 	IconScale float64 `json:"iconScale"`
+	// CardIcons is how many app icons a card shows at most: a stage of more
+	// apps shows those of the first.
+	CardIcons int `json:"cardIcons"`
 	// Spacing is the gap between the cards of a strip, in DIPs at their
 	// full size.
 	Spacing float64 `json:"spacing"`
@@ -307,6 +314,7 @@ func Default() Settings {
 		AutoHideSidebar:    true,
 		ClickDesktopClears: true,
 		IconScale:          1,
+		CardIcons:          3,
 		Spacing:            20,
 		Tilt:               DefaultTilt,
 		CardsAt:            0.5,
@@ -370,6 +378,11 @@ func (s Settings) Normalize() Settings {
 		s.IconScale = Default().IconScale
 	}
 	s.IconScale = min(max(s.IconScale, MinIconScale), MaxIconScale)
+	// It cannot be 0, so 0 is one missing from older settings.
+	if s.CardIcons == 0 {
+		s.CardIcons = Default().CardIcons
+	}
+	s.CardIcons = min(max(s.CardIcons, MinCardIcons), MaxCardIcons)
 	if math.IsNaN(s.Spacing) {
 		s.Spacing = Default().Spacing
 	}

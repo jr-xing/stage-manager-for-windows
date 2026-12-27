@@ -38,6 +38,7 @@ var zhHans = Strings{
 	Width:        "宽度",
 	WidthValue:   "%.0f 像素",
 	IconSize:     "图标大小",
+	CardIcons:    "每张卡片最多图标数",
 	Spacing:      "卡片间距",
 	CardsAt:      "卡片垂直位置",
 	Tilt:         "立体透视",

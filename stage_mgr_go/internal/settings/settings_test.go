@@ -134,6 +134,15 @@ func TestTilt(t *testing.T) {
 	}
 }
 
+func TestCardIcons(t *testing.T) {
+	// 0 is one missing from settings of before it was one.
+	for n, want := range map[int]int{0: 3, -1: MinCardIcons, 1: 1, 6: 6, 99: MaxCardIcons} {
+		if got := (Settings{CardIcons: n}).Normalize().CardIcons; got != want {
+			t.Errorf("%d icons normalized to %d, want %d", n, got, want)
+		}
+	}
+}
+
 func TestSpacing(t *testing.T) {
 	if s := (Settings{Spacing: 500}).Normalize(); s.Spacing != MaxSpacing {
 		t.Fatalf("spacing 500 normalized to %v", s.Spacing)
