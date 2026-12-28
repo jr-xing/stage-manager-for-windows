@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/png"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -75,9 +76,16 @@ type media struct {
 	pending map[winapi.HWND]bool
 	tried   map[winapi.HWND]time.Time
 	icons   map[string]*ui.Bitmap // by app
-	sem     chan struct{}
+	// iconFiles are the windows that name an icon file of their own, and
+	// ownIcons those icons, by file.
+	iconFiles map[winapi.HWND]string
+	ownIcons  map[string]ownIcon
+	sem       chan struct{}
 	// shoot takes a still; winapi.Capture, or a stand-in in tests.
-	shoot    func(h winapi.HWND, maxHeight int) *image.RGBA
+	shoot func(h winapi.HWND, maxHeight int) *image.RGBA
+	// iconFile tells the icon file a window names; winapi.WindowIconFile, or
+	// a stand-in in tests.
+	iconFile func(h winapi.HWND) string
 	flyBytes int // what all the flight pictures take, against budget
 	budget   int
 	// full takes every still at the size the window shows, so that windows
@@ -94,6 +102,10 @@ func newMedia() *media {
 		pending: map[winapi.HWND]bool{},
 		tried:   map[winapi.HWND]time.Time{},
 		icons:   map[string]*ui.Bitmap{},
+
+		iconFiles: map[winapi.HWND]string{},
+		ownIcons:  map[string]ownIcon{},
+		iconFile:  winapi.WindowIconFile,
 		// A few at a time: each asks an app to draw itself.
 		sem:   make(chan struct{}, 3),
 		shoot: winapi.Capture,
@@ -305,6 +317,11 @@ func (m *media) forget(alive map[winapi.HWND]bool) {
 			delete(m.tried, h)
 		}
 	}
+	for h := range m.iconFiles {
+		if !alive[h] {
+			delete(m.iconFiles, h)
+		}
+	}
 	// A capture still on its way for a window gone is no longer waited
 	// for; what it brings is dropped with the next forget.
 	for h := range m.pending {
@@ -323,12 +340,56 @@ func iconKey(w catalog.Window) string {
 	return w.App
 }
 
-// cachedIcon returns the icon of a window's app if it is loaded.
-func (m *media) cachedIcon(w catalog.Window) *ui.Bitmap { return m.icons[iconKey(w)] }
+// ownIcon is an icon a window names a file for.
+type ownIcon struct {
+	bmp *ui.Bitmap
+	mod time.Time // when the file was written
+}
 
-// icon returns the icon of an app, loading it on first use. Main thread:
-// the shell draws icons there, in a few milliseconds each.
+// cachedIcon returns the icon of a window if it is loaded: its own, or its
+// app's.
+func (m *media) cachedIcon(w catalog.Window) *ui.Bitmap {
+	if o := m.ownIcons[m.iconFiles[w.HWND]]; o.bmp != nil {
+		return o.bmp
+	}
+	return m.icons[iconKey(w)]
+}
+
+// icon returns the icon of a window, loading it on first use: the one the
+// window names for itself, as browsers do to tell their profiles apart, or
+// its app's. Main thread, as appIcon.
 func (m *media) icon(w catalog.Window) *ui.Bitmap {
+	if b := m.windowIcon(w.HWND); b != nil {
+		return b
+	}
+	return m.appIcon(w)
+}
+
+// windowIcon returns the icon a window names a file for, or nil. It asks
+// every time, as a browser may name the file only after its window shows, and
+// writes it again when the profile gets another picture.
+func (m *media) windowIcon(h winapi.HWND) *ui.Bitmap {
+	path := m.iconFile(h)
+	if path == "" {
+		delete(m.iconFiles, h)
+		return nil
+	}
+	m.iconFiles[h] = path
+	o := m.ownIcons[path]
+	st, err := os.Stat(path)
+	if err != nil || o.bmp != nil && st.ModTime().Equal(o.mod) {
+		return o.bmp
+	}
+	if img := winapi.FileIcon(path, 256); img != nil {
+		o = ownIcon{ui.NewBitmap(trimIcon(img)), st.ModTime()}
+		m.ownIcons[path] = o
+	}
+	return o.bmp
+}
+
+// appIcon returns the icon of a window's app, loading it on first use. Main
+// thread: the shell draws icons there, in a few milliseconds each.
+func (m *media) appIcon(w catalog.Window) *ui.Bitmap {
 	if b, ok := m.icons[iconKey(w)]; ok {
 		return b
 	}

@@ -803,12 +803,14 @@ func (a *App) refresh() {
 				}
 			}
 			for _, g := range s.apps {
-				a.media.icon(g.front())
+				for _, w := range g.windows {
+					a.media.icon(w)
+				}
 			}
 		}
 		// The stage's apps, which may never have had a card, show their
-		// icons in the stage's list (lineup.go). An icon is keyed by its
-		// app, so this loads each at most once.
+		// icons in the stage's list (lineup.go). Icons are kept by app, or by
+		// the file a window names, so this loads each at most once.
 		for _, g := range d.onStage {
 			for _, w := range g.windows {
 				a.media.icon(w)

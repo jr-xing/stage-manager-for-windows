@@ -3,6 +3,8 @@
 package winapi
 
 import (
+	"path/filepath"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -55,23 +57,52 @@ var (
 	procPropVariantClear            = ole32.NewProc("PropVariantClear")
 )
 
+// The properties of a window the taskbar goes by, PKEY_AppUserModel_* in the
+// headers, which share a format ID.
+const (
+	pidRelaunchIcon = 3
+	pidAppID        = 5
+)
+
 // WindowAppID returns the AppUserModelID set on a window, which the taskbar
 // groups it by, or "" when it has none. ApplicationFrameHost sets the ID of
 // the app it hosts on its frames, so this names a UWP app even while it is
 // suspended and its process is not in the frame. COM must be initialized on
 // the calling thread, as it is on MyGo's main thread.
-func WindowAppID(h HWND) string {
+func WindowAppID(h HWND) string { return windowProperty(h, pidAppID) }
+
+// WindowIconFile returns the .ico file a window names as its icon on the
+// taskbar, or "" when it names none. Browsers name one for each profile, with
+// the profile's picture in its corner. COM must be initialized as for
+// WindowAppID.
+func WindowIconFile(h HWND) string { return iconFile(windowProperty(h, pidRelaunchIcon)) }
+
+// iconFile returns the file of an icon resource, as "C:\dir\file.ico,0", when
+// it is an .ico. Most of the others name the program itself, whose icon the
+// window has anyway.
+func iconFile(resource string) string {
+	if i := strings.LastIndexByte(resource, ','); i >= 0 {
+		resource = resource[:i]
+	}
+	if !strings.EqualFold(filepath.Ext(resource), ".ico") {
+		return ""
+	}
+	return resource
+}
+
+// windowProperty returns a text property of a window by its number among
+// PKEY_AppUserModel_*, or "" when it is not set.
+func windowProperty(h HWND, pid uint32) string {
 	iidIPropertyStore := syscall.GUID{Data1: 0x886d8eeb, Data2: 0x8cf2, Data3: 0x4446, Data4: [8]byte{0x8d, 0x02, 0xcd, 0xba, 0x1d, 0xbd, 0xcf, 0x99}}
 	var store *comObject
 	if hr, _, _ := procSHGetPropertyStoreForWindow.Call(uintptr(h), uintptr(unsafe.Pointer(&iidIPropertyStore)), uintptr(unsafe.Pointer(&store))); int32(hr) < 0 || store == nil {
 		return ""
 	}
 	defer store.release()
-	// PKEY_AppUserModel_ID.
 	key := struct {
 		fmtid syscall.GUID
 		pid   uint32
-	}{syscall.GUID{Data1: 0x9f4c2855, Data2: 0x9f79, Data3: 0x4b39, Data4: [8]byte{0xa8, 0xd0, 0xe1, 0xd4, 0x2d, 0xe1, 0xd5, 0xf3}}, 5}
+	}{syscall.GUID{Data1: 0x9f4c2855, Data2: 0x9f79, Data3: 0x4b39, Data4: [8]byte{0xa8, 0xd0, 0xe1, 0xd4, 0x2d, 0xe1, 0xd5, 0xf3}}, pid}
 	// A PROPVARIANT: the type, three reserved words, then the value.
 	var v struct {
 		vt       uint16

@@ -1053,7 +1053,7 @@ func (sw *settingsWindow) appItems(entries []string, tr *i18n.Strings) []appItem
 		}
 		for _, g := range running {
 			if w := g.front(); settings.CompanionMatches(e, w.Exe) {
-				it.name, it.icon = g.name, sw.a.media.icon(w)
+				it.name, it.icon = g.name, sw.a.media.appIcon(w)
 				break
 			}
 		}
