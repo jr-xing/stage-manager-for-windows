@@ -30,6 +30,7 @@ type strip struct {
 	bar  winapi.AppBar
 
 	rect    winapi.Rect // where the window is
+	work    winapi.Rect // the display's work area place left it in
 	placed  bool        // the side rect is on: true on the right
 	scale   float64     // the display's scale factor
 	visible bool        // the window shows
@@ -137,6 +138,8 @@ func (s *strip) place() {
 		s.lastBar = time.Now()
 		r = s.bar.Reserve(mon.Monitor, width, right)
 		s.shown = true
+		// The band it took is out of the work area now.
+		mon = winapi.MonitorInfo(s.d.mon.Handle)
 	} else {
 		if s.bar.Registered() {
 			s.bar.Remove()
@@ -147,7 +150,7 @@ func (s *strip) place() {
 			r.Left, r.Right = mon.Work.Right-width, mon.Work.Right
 		}
 	}
-	s.rect, s.placed = r, right
+	s.rect, s.work, s.placed = r, mon.Work, right
 	debugf("strip %s placed %+v scale=%.2f shown=%v", s.d.mon.Device, r, s.scale, s.shown)
 	if s.shown && !s.visible {
 		s.win.ShowInactive()
@@ -168,7 +171,16 @@ func (s *strip) applyBounds() {
 
 // message handles the shell's app bar notices.
 func (s *strip) message(msg uint32, wParam, lParam uintptr) (uintptr, bool) {
-	const wmEndSession = 0x0016
+	const (
+		wmEndSession    = 0x0016
+		wmSettingChange = 0x001A
+		spiSetWorkArea  = 0x002F
+	)
+	if msg == wmSettingChange && wParam == spiSetWorkArea {
+		// The refresh places the strips again (followWorkAreas).
+		post(s.a.refreshSoon)
+		return 0, false
+	}
 	if msg == wmEndSession && wParam != 0 {
 		// Signing out or shutting down: windows go back before the
 		// session ends, as they would on quitting.

@@ -554,6 +554,31 @@ func (a *App) syncDisplays() {
 	a.syncHooks()
 }
 
+// followWorkAreas places again the strips whose display's work area has
+// changed since they were placed, as when the taskbar moves to another
+// edge. When a display is plugged in or wakes up, the shell takes the
+// taskbar's band out of the work area only some time after the display
+// change is announced: a strip placed before that would stay over a
+// taskbar at the top. No display change follows to tell of it.
+func (a *App) followWorkAreas() {
+	for _, d := range a.displays {
+		m := winapi.MonitorInfo(d.mon.Handle)
+		if m.Monitor != d.mon.Monitor {
+			// The display itself changed or went: displaysChanged follows.
+			continue
+		}
+		// The strip is held to the area it was placed in, not to d.mon's:
+		// that one is read again after all the strips are placed, and may
+		// have caught the change they missed.
+		if d.strip != nil && d.strip.work != m.Work {
+			debugf("strip %s: work area now %+v, was %+v", d.mon.Device, m.Work, d.strip.work)
+			d.strip.place()
+			m = winapi.MonitorInfo(d.mon.Handle)
+		}
+		d.mon.Work = m.Work
+	}
+}
+
 // frontApp returns the front-most app showing on a display, or "".
 func (a *App) frontApp(d *display) string {
 	a.windows = a.cat.Windows()
@@ -743,6 +768,7 @@ func (a *App) refresh() {
 	if !a.ready || a.busy() || a.quitting || a.peek != 0 || len(a.minimizing) != 0 {
 		return
 	}
+	a.followWorkAreas()
 	if a.regroupDue() {
 		a.regroup()
 	}
