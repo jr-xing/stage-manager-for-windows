@@ -241,6 +241,30 @@ func TestSettingsRelease(t *testing.T) {
 	}
 }
 
+// A release upstream shows on the about pane beside the app's own, with its
+// notes and no download, till the setting that turns checks off.
+func TestSettingsUpstream(t *testing.T) {
+	sw, tt := settingsTester(t, aboutTab)
+	tr := sw.a.tr()
+	line := fmt.Sprintf(tr.UpstreamVersion, "9.9.9")
+	if tt.HasText(line) {
+		t.Fatal("a release upstream shows before any check")
+	}
+	sw.a.upstream = update.Release{Version: "9.9.9", URL: update.UpstreamRepo}
+	sw.redraw()
+	tt.Frame()
+	if !tt.HasText(line) || !tt.HasText(tr.ReleaseNotes) || tt.HasText(tr.Download) {
+		t.Fatalf("shows %q", tt.Texts())
+	}
+	if err := tt.Click(tr.CheckUpdates); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText(line) || sw.a.hasNews() {
+		t.Fatal("the release upstream still shows with checks off")
+	}
+}
+
 // Removing an app from a list remakes the list's rows alone, and the app
 // is gone from the settings.
 func TestSettingsListRemove(t *testing.T) {

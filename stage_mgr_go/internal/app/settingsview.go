@@ -720,8 +720,7 @@ func (sw *settingsWindow) nav(compact bool) {
 	// setting that turns checks off, which leave the sidebar as it is.
 	dot := func() bool {
 		sw.news.Get()
-		_, ok := sw.a.newer()
-		return ok
+		return sw.a.hasNews()
 	}
 	tabs := ui.TabsBase(sw.tab)
 	tabs.List.Style(style.Direction(style.Vertical), style.Justify(style.Start), style.Align(style.Stretch),
@@ -1578,6 +1577,24 @@ func (sw *settingsWindow) aboutPane(f form, tr *i18n.Strings) {
 				ui.Button("").Label(tr.CheckNow).Tooltip(tr.CheckNow).Disabled(checking).OnClick(sw.a.checkUpdate).Children(func() {
 					ui.Icon(refreshIcon).Style(style.FontSize(14), muted)
 				})
+			})
+		})
+		// A release upstream that is yet to be merged, with its notes: its
+		// installer would replace this app, so there is no way to it here.
+		ui.DynamicOn(func() update.Release {
+			sw.news.Get()
+			if r, ok := sw.a.unmerged(); ok {
+				return r
+			}
+			return update.Release{}
+		}, func(r update.Release) {
+			if r.Version == "" {
+				return
+			}
+			ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+				ui.Box().Style(style.Width(8), style.Height(8), style.Radius(4), style.Background(uiDotColor))
+				ui.Textf(tr.UpstreamVersion, r.Version).Style(small)
+				ui.Link(tr.ReleaseNotes, r.URL).Style(small)
 			})
 		})
 		ui.Row().Style(style.Gap(16), style.Margin(10, 0, 0, 0)).Children(func() {

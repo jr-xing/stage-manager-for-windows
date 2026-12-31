@@ -59,6 +59,30 @@ func TestLatest(t *testing.T) {
 	}
 }
 
+// A release upstream leads to its notes, never to an installer that would
+// replace this app.
+func TestUpstream(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/missing" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte("v0.2.27\r\n"))
+	}))
+	defer srv.Close()
+	r, err := Upstream(context.Background(), srv.URL, nil)
+	if want := (Release{Version: "0.2.27", URL: UpstreamRepo + "/blob/main/release-notes/0.2.27.md"}); err != nil || r != want {
+		t.Errorf("got %+v, %v, want %+v", r, err, want)
+	}
+	if r, err := Upstream(context.Background(), srv.URL+"/missing", nil); err == nil {
+		t.Errorf("got %+v, want an error", r)
+	}
+	// One that does not parse would never be older than a release.
+	if !Newer("999", MergedUpstream) {
+		t.Errorf("MergedUpstream %q is no version", MergedUpstream)
+	}
+}
+
 func TestLatestFails(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

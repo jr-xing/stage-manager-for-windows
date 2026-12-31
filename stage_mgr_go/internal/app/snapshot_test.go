@@ -524,12 +524,13 @@ func TestSnapshots(t *testing.T) {
 	// version on the pane.
 	a.latest = update.Release{Version: "9.9.9", URL: update.ReleasesURL}
 	a.published = a.latest
+	a.upstream = update.Release{Version: "0.2.27", URL: update.UpstreamRepo}
 	for _, i := range []int{0, aboutTab} {
 		sw.tab.Set(i)
 		shoot(fmt.Sprintf("settings-update-%d.png", i), sw.view, 760, 1000, nil)
 		shoot(fmt.Sprintf("settings-update-dark-%d.png", i), dark, 760, 1000, nil)
 	}
-	a.latest = update.Release{}
+	a.latest, a.upstream = update.Release{}, update.Release{}
 	// Up to date, the pane still says which version is the latest.
 	sw.tab.Set(aboutTab)
 	shoot("settings-update-current.png", sw.view, 760, 1000, nil)

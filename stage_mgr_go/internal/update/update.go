@@ -33,11 +33,24 @@ const Repo = "https://github.com/jr-xing/stage-manager-for-windows"
 // ReleasesURL is the page of the latest release, where its installer is.
 const ReleasesURL = Repo + "/releases/latest"
 
+// UpstreamRepo is the project this one is a fork of, whose releases are
+// merged by hand. Its installer would replace this app with one without what
+// the fork adds, so nothing here links to it.
+const UpstreamRepo = "https://github.com/e1roy/stage-manager-for-windows"
+
+// UpstreamVersionURL is the upstream project's own VersionURL.
+const UpstreamVersionURL = rawHost + "/e1roy/stage-manager-for-windows/main/.version"
+
+// MergedUpstream is the last upstream release merged into this app: raise it
+// in the merge of a later one, which the app tells of until then.
+const MergedUpstream = "0.2.26"
+
 // Release is a version published on GitHub.
 type Release struct {
 	// Version is the released version, as "0.2.14".
 	Version string
-	// URL is the release's page, where its installer is.
+	// URL is the release's page, where its installer is; for one upstream,
+	// its notes.
 	URL string
 }
 
@@ -74,6 +87,18 @@ func Latest(ctx context.Context, src string, proxy Proxy) (Release, error) {
 		return r2, errors.Join(err, err2)
 	}
 	return r, err
+}
+
+// Upstream returns the upstream release that the version file at src names,
+// UpstreamVersionURL outside tests, asked for as Latest does, with its notes
+// for a page.
+func Upstream(ctx context.Context, src string, proxy Proxy) (Release, error) {
+	r, err := Latest(ctx, src, proxy)
+	if err != nil {
+		return Release{}, err
+	}
+	r.URL = UpstreamRepo + "/blob/main/release-notes/" + r.Version + ".md"
+	return r, nil
 }
 
 // fetch sends req through proxy, or directly when it is nil, and reads the

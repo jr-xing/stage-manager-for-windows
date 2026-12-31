@@ -81,7 +81,7 @@ stage_mgr_go/
     stage/     纯逻辑：每台显示器的舞台、侧边栏分组与顺序（不认识窗口，有单测）；`Keep` 打开后侧边栏把舞台上的应用也列成一组，切换时没有卡片换位置（`AllStages`）
     settings/  设置读取、归一化、原子保存（有单测）
     i18n/      界面文字：简体中文、繁体中文、英文、日文各一张 Strings 表，FromLANGID 把 Windows 显示语言映射过来（有单测）
-    update/    读 GitHub 上 `main` 的 `.version` raw 文件得到最新版本（`Latest`，不走 api.github.com，它对同一 IP 每小时只给 60 次）、比较版本号（`Newer`），只读不安装；proxy.go 解析 Windows 系统代理（v2rayN、Clash 设的那种），代理连不上时直连（有单测）
+    update/    读 GitHub 上 `main` 的 `.version` raw 文件得到最新版本（`Latest`，不走 api.github.com，它对同一 IP 每小时只给 60 次）、比较版本号（`Newer`），只读不安装；proxy.go 解析 Windows 系统代理（v2rayN、Clash 设的那种），代理连不上时直连（有单测）；`Upstream` 同样读上游项目（e1roy）的 `.version`，与 `MergedUpstream`（最近合并进来的上游版本）比较，链接只给发布说明，不给安装包（装上会覆盖本 fork）
     app/       Stage Manager for Windows 本体，全部运行在 MyGo 主线程
       app.go          App/display/group/set 结构、Start、显示器同步、refresh、初始舞台、游离/逃逸窗口
       events.go       WinEvent 处理、前台跟随、点击壁纸、指针轮询、Win+Tab 打开概览
@@ -119,7 +119,7 @@ stage_mgr_go/
       controls.go     把 MyGo 自带控件的几个词（录制快捷键时的提示等）换成界面语言
       settingsview.go 设置窗口：左侧导航（`nav`，窗口窄于 `compactBelow` 时只留图标）列出通用/侧边栏/舞台/所有窗口/例外/快捷键/关于 七页，页名固定在内容上方；每行只有标题和控件，说明文字和各选项的解释放进标题后 ⓘ 的悬停提示（`form.title`），分组的说明同样（`form.group`）
       tray.go 托盘；debug.go 调试日志、看门狗、帧统计与主线程慢任务计时
-      update.go       检查更新：启动 10s 后、之后每 6h 在 goroutine 里读 `.version`，有新版本时给托盘图标画红点、托盘菜单加第一项；设置窗口左侧导航的“关于”和页面按 `a.newer()` 画红点，页面同时显示本地版本和最新版本（`a.published`），旁边有立即再查一次的按钮（检查中置灰）
+      update.go       检查更新：启动 10s 后、之后每 6h 在 goroutine 里读 `.version`，有新版本时给托盘图标画红点、托盘菜单加第一项；设置窗口左侧导航的“关于”和页面按 `a.newer()` 画红点，页面同时显示本地版本和最新版本（`a.published`），旁边有立即再查一次的按钮（检查中置灰）；上游有还没合并的版本时（`a.unmerged()`）同样提示，红点看 `a.hasNews()`
       *_test.go       无头测试：layout、lineup、apart、opening、naming、stagekeys、stagetabs、stripview、staged、set、corner、flights、phases、iconfit、peek、update、snapshot、settingsview、perf（静止不要帧 + 基准测试）
 ```
 
@@ -197,6 +197,7 @@ stage_mgr_go/
 
 - 主分支 `main`，提交信息用 `feat:` / `fix:` / `chore:` / `wip:` 前缀。
 - 不要提交 `stage_mgr_go/build/`、`*.exe`、`其他项目参考代码/`、`.codebuddy/`（已在 `.gitignore`）。`.claude/skills/` 是团队共用的 Claude skill，随仓库提交。
+- 本仓库是 [e1roy/stage-manager-for-windows](https://github.com/e1roy/stage-manager-for-windows) 的 fork。合并上游的新版本时，在同一个提交里把 `internal/update/update.go` 的 `MergedUpstream` 改成合并到的上游版本号，否则应用会一直提示这个版本；`.version` 和 `mygo.json` 的冲突保留我们自己的版本号。
 - `.bat` 文件保持 CRLF（见 `.gitattributes`），且 bat 里有中文，开头需要 `chcp 65001`。
 
 ## 打包

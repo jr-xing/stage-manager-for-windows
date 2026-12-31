@@ -49,8 +49,9 @@ func (a *App) startUpdateChecks() {
 	}()
 }
 
-// checkUpdate asks GitHub for the latest release, off the main thread, and
-// shows it once it comes back if it is newer than the one running.
+// checkUpdate asks GitHub for the latest release, and for that of the
+// upstream project, off the main thread, and shows them once they come back
+// if they are newer than the one running and the one merged last.
 func (a *App) checkUpdate() {
 	// A build without a version, as "go run" makes, has nothing to compare
 	// a release with and stays offline.
@@ -74,54 +75,84 @@ func (a *App) checkUpdate() {
 		// and off as it starts and quits.
 		server, bypass := winapi.SystemProxy()
 		debugf("update: system proxy %q, bypass %q", server, bypass)
-		r, err := update.Latest(ctx, update.VersionURL, update.SystemProxy(server, bypass))
-		if err != nil {
-			// Offline, or GitHub out of reach: as if there had been no
-			// check, whatever the last one found stays. The about pane
-			// says it could not tell and links to the releases instead.
-			debugf("update: %v", err)
-			post(func() {
-				a.checking = false
-				a.checkFailed = true
-				a.redrawSettings()
-			})
-			return
-		}
-		newer := update.Newer(r.Version, current)
-		debugf("update: latest %s, running %q, newer %v", r.Version, current, newer)
+		proxy := update.SystemProxy(server, bypass)
+		// Both are asked at once: one that is slow leaves the other its time.
+		asked := make(chan answer, 1)
+		go func() {
+			r, err := update.Upstream(ctx, update.UpstreamVersionURL, proxy)
+			asked <- answer{r, update.Newer(r.Version, update.MergedUpstream), err}
+		}()
+		r, err := update.Latest(ctx, update.VersionURL, proxy)
+		own, upstream := answer{r, update.Newer(r.Version, current), err}, <-asked
+		debugf("update: running %q, latest %+v; merged %s, upstream %+v", current, own, update.MergedUpstream, upstream)
 		var icon []byte
-		if newer && src != nil {
+		if (own.newer || upstream.newer) && src != nil {
 			if icon, err = dotted(src, dottedSize); err != nil {
 				debugf("update: tray icon: %v", err)
 			}
 		}
-		found := r
 		post(func() {
-			a.checking = false
-			if a.checkFailed || found != a.published {
-				a.checkFailed = false
-				a.published = found
-			}
-			// The about pane's button comes back, and says what it found.
-			a.redrawSettings()
 			if icon != nil {
 				a.dotted = icon
 			}
-			if !newer {
-				r = update.Release{}
-			}
-			if r != a.latest {
-				a.latest = r
-				a.showUpdate()
-			}
+			a.checked(own, upstream)
 		})
 	}()
+}
+
+// answer is what a check for a release came back with: the release, and
+// whether it is news, or why there is none.
+type answer struct {
+	release update.Release
+	newer   bool
+	err     error
+}
+
+// checked takes in the releases a check found, the app's own and the one
+// upstream. Offline, or with GitHub out of reach, it is as if there had been
+// no check: whatever the last one found stays. The about pane says so of the
+// app's own, and links to the releases instead.
+func (a *App) checked(own, upstream answer) {
+	a.checking, a.checkFailed = false, own.err != nil
+	news := func(last update.Release, got answer) update.Release {
+		switch {
+		case got.err != nil:
+			return last
+		case got.newer:
+			return got.release
+		}
+		return update.Release{}
+	}
+	if own.err == nil {
+		a.published = own.release
+	}
+	latest, ahead := news(a.latest, own), news(a.upstream, upstream)
+	if latest == a.latest && ahead == a.upstream {
+		// The about pane's button comes back, and says what it found.
+		a.redrawSettings()
+		return
+	}
+	a.latest, a.upstream = latest, ahead
+	a.showUpdate()
 }
 
 // newer returns the release newer than the one running, if there is one
 // and the settings show it.
 func (a *App) newer() (update.Release, bool) {
 	return a.latest, a.settings.CheckUpdates && a.latest.Version != ""
+}
+
+// unmerged returns the upstream release that is yet to be merged into the
+// app, if there is one and the settings show it.
+func (a *App) unmerged() (update.Release, bool) {
+	return a.upstream, a.settings.CheckUpdates && a.upstream.Version != ""
+}
+
+// hasNews reports whether there is a release to tell of, with the red dot.
+func (a *App) hasNews() bool {
+	_, newer := a.newer()
+	_, unmerged := a.unmerged()
+	return newer || unmerged
 }
 
 // unchecked reports whether the about pane says the last check could not
@@ -137,18 +168,20 @@ func (a *App) redrawSettings() {
 	}
 }
 
-// showUpdate puts the red dot on the tray icon, and the new version in its
+// showUpdate puts the red dot on the tray icon, and the new versions in its
 // tooltip and menu, or takes them away; the settings window draws its own
-// dot from newer the next time it draws.
+// dot from hasNews the next time it draws.
 func (a *App) showUpdate() {
-	r, ok := a.newer()
 	if a.tray != nil {
 		icon, tip := a.trayIcon, a.tr().AppName
-		if ok {
-			if a.dotted != nil {
-				icon = a.dotted
-			}
+		if a.hasNews() && a.dotted != nil {
+			icon = a.dotted
+		}
+		if r, ok := a.newer(); ok {
 			tip += "\n" + fmt.Sprintf(a.tr().NewVersion, r.Version)
+		}
+		if r, ok := a.unmerged(); ok {
+			tip += "\n" + fmt.Sprintf(a.tr().UpstreamVersion, r.Version)
 		}
 		if icon != nil {
 			a.tray.SetIcon(icon, false)
@@ -157,16 +190,6 @@ func (a *App) showUpdate() {
 		a.tray.SetMenu(a.trayMenu())
 	}
 	a.redrawSettings()
-}
-
-// openRelease opens the page of the newer release, where its installer
-// is, in the browser.
-func (a *App) openRelease() {
-	r, ok := a.newer()
-	if !ok || r.URL == "" {
-		return
-	}
-	go mygo.Shell.OpenExternal(r.URL)
 }
 
 // dotMenuIcon returns the red dot beside the tray menu's update item,

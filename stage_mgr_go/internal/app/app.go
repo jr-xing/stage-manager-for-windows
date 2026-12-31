@@ -318,8 +318,11 @@ type App struct {
 	// set while a check is on its way, and checkFailed after the last one
 	// could not reach GitHub; dotted and dotIcon are the red dot on the
 	// tray icon and in its menu.
-	latest      update.Release
-	published   update.Release
+	latest    update.Release
+	published update.Release
+	// upstream is a release of the project this is a fork of that is yet to
+	// be merged (update.MergedUpstream), if the last check found one.
+	upstream    update.Release
 	checking    bool
 	checkFailed bool
 	dotted      []byte

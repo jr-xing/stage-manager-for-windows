@@ -250,6 +250,11 @@ type Strings struct {
 	// ends where its ellipsis can follow.
 	NewVersionMenu string
 	Download       string
+	// UpstreamVersion tells of a release of the project this app is a fork
+	// of that is yet to be merged, and UpstreamMenu does in the tray's menu;
+	// ReleaseNotes opens what it brings.
+	UpstreamVersion, UpstreamMenu string // %s: the upstream version
+	ReleaseNotes                  string
 	// Copyright is the line the about pane ends with.
 	Copyright string
 	// UpdateUnknown says the last check could not reach GitHub, and

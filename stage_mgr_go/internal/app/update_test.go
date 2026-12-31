@@ -2,11 +2,41 @@ package app
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
 	"testing"
+
+	"github.com/e1roy/stage_manager_for_windows/internal/settings"
+	"github.com/e1roy/stage_manager_for_windows/internal/update"
 )
+
+// The two checks are apart: news of one stays when it could not be asked
+// about, goes when it is no longer news, and leaves the other as it is.
+func TestChecked(t *testing.T) {
+	a := &App{settings: settings.Default(), checking: true}
+	own, up := update.Release{Version: "0.3.0"}, update.Release{Version: "0.2.27"}
+	offline := errors.New("offline")
+	for i, c := range []struct {
+		own, upstream  answer
+		newer, unmerge bool
+		failed         bool
+	}{
+		{answer{release: own}, answer{release: up}, false, false, false},
+		{answer{release: own}, answer{release: up, newer: true}, false, true, false},
+		{answer{release: own, newer: true}, answer{err: offline}, true, true, false},
+		{answer{err: offline}, answer{release: up}, true, false, true},
+		{answer{release: own}, answer{err: offline}, false, false, false},
+	} {
+		a.checked(c.own, c.upstream)
+		_, newer := a.newer()
+		_, unmerged := a.unmerged()
+		if newer != c.newer || unmerged != c.unmerge || a.hasNews() != (newer || unmerged) || a.checkFailed != c.failed || a.checking || a.published != own {
+			t.Errorf("%d: newer %v, unmerged %v, failed %v, published %+v", i, newer, unmerged, a.checkFailed, a.published)
+		}
+	}
+}
 
 // The tray icon with an update has the red dot at its top right, a clear
 // ring around it, and the icon as it was elsewhere.
