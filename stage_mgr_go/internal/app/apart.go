@@ -52,7 +52,7 @@ func (a *App) separate(d *display, hs []winapi.HWND, asked time.Time, then func(
 	}
 	if !a.busy() {
 		// A window may have come or gone since the last refresh.
-		a.windows = a.cat.Windows()
+		a.listWindows()
 		a.arrange(d, a.groupsOf(d), time.Now())
 	}
 	apps, parts, stays := chosen(d.onStage, hs)

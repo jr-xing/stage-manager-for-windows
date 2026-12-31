@@ -319,6 +319,26 @@ func TestMarkPrevious(t *testing.T) {
 	}
 }
 
+func TestStagedBack(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	// Settings from before it was a setting go back within the default.
+	os.WriteFile(path, []byte(`{"width": 240}`), 0o644)
+	if got := NewStore(dir).Load().StagedBack; got != Default().StagedBack {
+		t.Fatalf("settings without stagedBack loaded %v", got)
+	}
+	// 0 turns it off, and stays so.
+	os.WriteFile(path, []byte(`{"stagedBack": 0}`), 0o644)
+	if got := NewStore(dir).Load().StagedBack; got != 0 {
+		t.Fatalf("stagedBack turned off loaded %v", got)
+	}
+	for in, want := range map[float64]float64{-3: 0, 4.4: 4, 99: MaxStagedBack} {
+		if got := (Settings{StagedBack: in}).Normalize().StagedBack; got != want {
+			t.Errorf("stagedBack %v normalized to %v, want %v", in, got, want)
+		}
+	}
+}
+
 func TestAccent(t *testing.T) {
 	for in, want := range map[string]string{
 		"":        AccentDefault, // settings from before the accent had a choice
@@ -458,7 +478,7 @@ func TestNoKeepTogetherStaysEmpty(t *testing.T) {
 }
 
 // Windows join the stage only once the user asks for it, but for the apps
-// listed as taking it, and the companions, which have a rule of their own.
+// listed as taking it, and the companions, which are on no stage.
 func TestJoinStage(t *testing.T) {
 	const chrome, word = `C:\Apps\chrome.exe`, `C:\Apps\WinWord.exe`
 	s := Default()
@@ -486,5 +506,27 @@ func TestJoinStage(t *testing.T) {
 	}
 	if s = s.WithOwnStage(word, false); !s.Joins(word) {
 		t.Fatal("still listed once taken out")
+	}
+}
+
+// Settings from before the shortcut for exceptions was one have the default,
+// and one removed stays so.
+func TestExceptionKey(t *testing.T) {
+	st := NewStore(t.TempDir())
+	if err := os.WriteFile(st.Path, []byte(`{"mode":"fixed"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := st.Load()
+	if s.ExceptionKey != DefaultExceptionKey {
+		t.Fatalf("older settings have %q", s.ExceptionKey)
+	}
+	for _, k := range []string{"", "Ctrl+Alt+E"} {
+		s.ExceptionKey = k
+		if err := st.Save(s); err != nil {
+			t.Fatal(err)
+		}
+		if got := st.Load().ExceptionKey; got != k {
+			t.Fatalf("saved %q, loaded %q", k, got)
+		}
 	}
 }

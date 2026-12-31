@@ -9,6 +9,7 @@ import (
 	"github.com/e1roy/stage_manager_for_windows/internal/settings"
 	"github.com/e1roy/stage_manager_for_windows/internal/winapi"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -203,6 +204,8 @@ type switcher struct {
 	a       *App
 	win     *mygo.Window
 	hwnd    winapi.HWND
+	v       *surface
+	idle    *idleWindow
 	visible bool
 	ch      *choice // what it shows, nil once put away
 	l       switcherLayout
@@ -215,16 +218,19 @@ type switcher struct {
 }
 
 func newSwitcher(a *App) *switcher {
-	sw := &switcher{a: a, scale: 1}
+	sw := &switcher{a: a, scale: 1, v: newSurface()}
 	sw.win = mygo.NewFlyout(mygo.FlyoutOptions{Tray: a.tray, Hidden: true, Width: 400, Height: 200, Content: ui.View(sw.view)})
 	sw.hwnd = winapi.HWND(sw.win.NativeHandle())
 	sw.win.OnClose(func(e *mygo.CloseEvent) {
-		if !a.quitting {
+		if !e.Quitting {
 			e.PreventDefault()
 		}
 	})
 	winapi.SetLayered(sw.hwnd)
 	winapi.SetTransitionsDisabled(sw.hwnd, true)
+	// With many stages it covers most of a display.
+	sw.idle = &idleWindow{name: "switcher", win: sw.win, hwnd: sw.hwnd, v: sw.v,
+		hidden: func() bool { return !sw.visible && !a.quitting }}
 	return sw
 }
 
@@ -243,9 +249,10 @@ func (a *App) showSwitcher() {
 
 func (sw *switcher) show(ch *choice) {
 	if sw.ch == ch {
-		sw.win.Invalidate()
+		sw.v.redraw()
 		return
 	}
+	sw.idle.stop()
 	sw.dropThumbs()
 	sw.ch = ch
 	work := ch.d.mon.Work
@@ -272,7 +279,7 @@ func (sw *switcher) show(ch *choice) {
 	}
 	place()
 	winapi.SetExStyleBits(sw.hwnd, 0, winapi.WsExTransparent)
-	sw.win.Invalidate()
+	sw.v.redraw()
 }
 
 // switcherLinger is how long the window stays, empty and letting clicks
@@ -287,11 +294,12 @@ func (sw *switcher) hide() {
 	sw.ch = nil
 	sw.dropThumbs()
 	winapi.SetExStyleBits(sw.hwnd, winapi.WsExTransparent, 0)
-	sw.win.Invalidate()
+	sw.v.redraw()
 	after(switcherLinger, func() {
 		if sw.ch == nil && sw.visible {
 			sw.win.Hide()
 			sw.visible = false
+			sw.idle.hid()
 		}
 	})
 }
@@ -306,23 +314,31 @@ func (sw *switcher) dropThumbs() {
 // The switcher's colors: the dark glass of the strip's pills, solid enough to
 // read over any window.
 var (
-	switcherBack = ui.RGBA(26, 26, 31, 0.94)
-	switcherEdge = ui.RGBA(255, 255, 255, 0.14)
-	switcherOn   = ui.RGBA(255, 255, 255, 0.13)
-	switcherHot  = ui.RGBA(255, 255, 255, 0.06)
+	switcherBack = style.RGBA(26, 26, 31, 0.94)
+	switcherEdge = style.RGBA(255, 255, 255, 0.14)
+	switcherOn   = style.RGBA(255, 255, 255, 0.13)
+	switcherHot  = style.RGBA(255, 255, 255, 0.06)
 )
 
-func (sw *switcher) view(c *ui.Context) {
-	c.Root().Background(ui.Transparent)
+func (sw *switcher) view() {
+	if sw.v == nil {
+		sw.v = newSurface()
+	}
+	ui.Current().Root().Style(style.Background(style.Transparent))
+	sw.v.drawing(sw.draw)
+}
+
+func (sw *switcher) draw() {
 	ch, l := sw.ch, sw.l
 	if ch == nil {
 		return
 	}
 	accent, _ := sw.a.accent()
-	ui.Box(c).Absolute().Left(0).Top(0).Size(l.w, l.h).Radius(14).Background(switcherBack).Border(1, switcherEdge).Children(func() {
+	ui.Box().Style(pos(0, 0, l.w, l.h), style.Radius(14), style.Background(switcherBack),
+		style.BorderWidth(1), style.BorderColor(switcherEdge)).Children(func() {
 		for i, r := range l.cells {
 			if s := ch.set(i); s != nil {
-				sw.tile(c, s, i, r, accent)
+				sw.tile(s, i, r, accent)
 			} else if t, ok := sw.thumbs[ch.items[i].h]; ok {
 				t.Hide()
 			}
@@ -330,20 +346,25 @@ func (sw *switcher) view(c *ui.Context) {
 	})
 }
 
+// switcherTile keys the target of the i-th tile.
+type switcherTile int
+
 // tile draws the i-th of the choice in cell r: its windows as its card
 // stacks them, and under them its icons and what it is called.
-func (sw *switcher) tile(c *ui.Context, s *set, i int, r ui.Rect, accent ui.Color) {
-	ch := sw.ch
-	el := ui.Box(c.Key(i)).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).Radius(10).Cursor(ui.CursorPointer)
+func (sw *switcher) tile(s *set, i int, r ui.Rect, accent style.Color) {
+	ch, a := sw.ch, sw.a
+	t := sw.v.target(switcherTile(i), r)
+	t.cursor = style.CursorPointer
+	t.click = func(ui.Modifiers) {
+		ch.at = i
+		post(a.finishChoice)
+	}
+	look := style.Of()
 	switch {
 	case i == ch.at:
-		el.Background(switcherOn).Border(3, accent)
-	case el.Hovered():
-		el.Background(switcherHot)
-	}
-	if el.Clicked() {
-		ch.at = i
-		post(sw.a.finishChoice)
+		look = style.Of(style.Background(switcherOn), style.BorderWidth(3), style.BorderColor(accent))
+	case sw.v.hovered(switcherTile(i)):
+		look = style.Background(switcherHot)
 	}
 	title := s.name
 	if title == "" {
@@ -352,9 +373,8 @@ func (sw *switcher) tile(c *ui.Context, s *set, i int, r ui.Rect, accent ui.Colo
 	if !ch.stages && s.front().Title != "" {
 		title = s.front().Title
 	}
-	el.Description(title)
 	pic := ui.Rect{X: switcherPad, Y: switcherPad, W: r.W - 2*switcherPad, H: r.H - switcherPad - switcherCaption}
-	el.Children(func() {
+	ui.Box().Style(posRect(r), style.Radius(10), look).Description(title).Children(func() {
 		if t, ok := sw.thumbs[s.front().HWND]; ok {
 			src, aspect := pictureOf(s.front().HWND)
 			f := fitIn(pic, aspect)
@@ -373,22 +393,24 @@ func (sw *switcher) tile(c *ui.Context, s *set, i int, r ui.Rect, accent ui.Colo
 			for j := len(stack) - 1; j >= 0; j-- {
 				w := stack[j]
 				w.X += dx
-				windowStill(c, sw.a, s, j, w, 0)
+				windowStill(a, s, j, w, nil)
 			}
 		}
-		ui.Row(c).Absolute().Left(switcherPad).Top(r.H-switcherCaption).Size(pic.W, switcherCaption).Center().Gap(6).Children(func() {
+		ui.Row().Style(pos(switcherPad, r.H-switcherCaption, pic.W, switcherCaption),
+			style.Align(style.Center), style.Justify(style.Center), style.Gap(6)).Children(func() {
 			left := pic.W
 			fit := max(int((pic.W-switcherTitle)/(switcherIcon+6)), 3)
-			for j, g := range s.apps[:min(sw.a.cardIcons(s), fit)] {
-				if icon := sw.a.media.cachedIcon(g.front()); icon != nil {
-					ui.Image(c.Key(j), icon).Size(switcherIcon, switcherIcon).Shrink(0)
+			for _, g := range s.apps[:min(a.cardIcons(s), fit)] {
+				if icon := a.media.cachedIcon(g.front()); icon != nil {
+					ui.Image(icon).Style(style.Width(switcherIcon), style.Height(switcherIcon), style.NoShrink(true))
 					left -= switcherIcon + 6
 				}
 			}
-			t := ui.Text(c, title).FontSize(12).TextColor(lineupMuted).MaxLines(1).MaxWidth(max(left, 0)).Shrink(1)
+			words := style.Of(style.TextColor(lineupMuted))
 			if i == ch.at {
-				t.TextColor(white).Bold()
+				words = style.Of(style.TextColor(white), style.FontWeight(style.Bold))
 			}
+			ui.Text(title).Style(style.FontSize(12), style.MaxLines(1), style.MaxWidth(max(left, 0)), style.Shrink(1), words)
 		})
 	})
 }

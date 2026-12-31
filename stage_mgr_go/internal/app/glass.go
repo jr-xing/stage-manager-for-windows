@@ -7,6 +7,7 @@ import (
 
 	"github.com/e1roy/stage_manager_for_windows/internal/settings"
 	"github.com/e1roy/stage_manager_for_windows/internal/winapi"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -32,9 +33,9 @@ type glass struct {
 // panelFill is the color of the overview's panel, at rest and under the
 // pointer, at the opacity the settings give: a dark glass, lighter under
 // the pointer.
-func panelFill(opacity, hot float32) ui.Color {
-	rest := ui.RGBA(18, 18, 22, opacity)
-	under := ui.RGBA(52, 52, 62, min(1, opacity+0.15))
+func panelFill(opacity, hot float32) style.Color {
+	rest := style.RGBA(18, 18, 22, opacity)
+	under := style.RGBA(52, 52, 62, min(1, opacity+0.15))
 	return rest.Mix(under, hot)
 }
 
@@ -89,7 +90,7 @@ func (s *strip) frost(r winapi.Rect) {
 			if img != nil {
 				s.glass.bmp = ui.NewBitmap(img)
 			}
-			s.redraw()
+			s.redrawFront()
 			if h := s.joint(); h != nil {
 				h.redraw()
 			}
@@ -115,7 +116,7 @@ func (s *strip) reblur() {
 	blur := s.a.settings.PanelBlur
 	if raw == nil || blur <= 0 {
 		s.glass.bmp = nil
-		s.redraw()
+		s.redrawFront()
 		return
 	}
 	sigma := glassSigma(blur, s.scale)
@@ -126,7 +127,7 @@ func (s *strip) reblur() {
 				return
 			}
 			s.glass.bmp = ui.NewBitmap(img)
-			s.redraw()
+			s.redrawFront()
 			if h := s.joint(); h != nil {
 				h.redraw()
 			}

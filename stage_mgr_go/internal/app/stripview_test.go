@@ -25,6 +25,9 @@ func testStrip(t *testing.T) (*strip, *[]request, *ui.Tester) {
 	a.act = func(act action, _ *display, s *set) { got = append(got, request{act, s.key}) }
 	d := newDisplay(winapi.Monitor{})
 	d.mon.Work = winapi.Rect{Right: 2000, Bottom: 900}
+	// A drag also asks the mouse where it is (aimCard); where the display
+	// is put here, no real pointer can be over the strip or the stage.
+	d.mon.Monitor = d.mon.Work.Offset(-100000, 0)
 	for i, app := range []string{"mail", "notes"} {
 		w := catalog.Window{HWND: winapi.HWND(i + 1), Title: app, App: app, Frame: winapi.Rect{Right: 1600, Bottom: 1000}}
 		d.sets = append(d.sets, newSet([]*group{{app: app, name: app, windows: []catalog.Window{w}, z: i}}))
@@ -32,16 +35,18 @@ func testStrip(t *testing.T) (*strip, *[]request, *ui.Tester) {
 	s := &strip{a: a, d: d, shown: true, scale: 1, rect: winapi.Rect{Right: 200, Bottom: 900}}
 	d.strip = s
 	tt := ui.NewTester(s.view, 200, 900)
-	tt.Frame()
+	frame(tt)
 	return s, &got, tt
 }
 
 func center(r ui.Rect) (float32, float32) { return r.X + r.W/2, r.Y + r.H/2 }
 
+func centerPt(r ui.Rect) ui.Point { return ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2} }
+
 func TestClickPicksCard(t *testing.T) {
 	s, got, tt := testStrip(t)
 	x, y := center(s.d.layout.cards[1])
-	tt.ClickAt(x, y)
+	tt.ClickAt(ui.Point{X: x, Y: y})
 	tt.Frame()
 	if len(*got) != 1 || (*got)[0] != (request{actPick, "notes"}) {
 		t.Fatalf("requests %v", *got)
@@ -54,18 +59,18 @@ func TestClickPicksCard(t *testing.T) {
 func TestDragOutJoinsStage(t *testing.T) {
 	s, got, tt := testStrip(t)
 	x, y := center(s.d.layout.cards[0])
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Frame()
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	tt.Frame()
 	for i := 1; i <= 10; i++ {
-		tt.Move(x+float32(i)*25, y)
+		tt.MoveTo(ui.Point{X: x + float32(i)*25, Y: y})
 		tt.Frame()
 	}
 	if !s.dragging {
 		t.Fatal("not dragging after the pointer moved")
 	}
-	tt.Release(x+250, y)
+	tt.Release(ui.Point{X: x + 250, Y: y})
 	tt.Frame()
 	if len(*got) != 1 || (*got)[0] != (request{actJoin, "mail"}) {
 		t.Fatalf("requests %v", *got)
@@ -81,20 +86,21 @@ func TestRightStripDragsLeftToStage(t *testing.T) {
 	drag := func(dx float32) []request {
 		s, got, tt := testStrip(t)
 		s.a.settings.Sides = map[string]settings.Side{s.d.mon.Device: settings.Right}
-		tt.Frame()
-		x, y := center(s.d.layout.cards[0])
-		if x < 100 {
-			t.Fatalf("a card of a strip on the right at %v", x)
+		frame(tt)
+		card := s.d.layout.cards[0]
+		x, y := center(card)
+		if edge := s.d.viewW - stripPadLeft; card.X+card.W < edge-0.01 || card.X+card.W > edge+0.01 {
+			t.Fatalf("a card of a strip on the right ends at %v, want %v", card.X+card.W, edge)
 		}
-		tt.Move(x, y)
+		tt.MoveTo(ui.Point{X: x, Y: y})
 		tt.Frame()
-		tt.Press(x, y)
+		tt.Press(ui.Point{X: x, Y: y}, 0)
 		tt.Frame()
 		for i := 1; i <= 10; i++ {
-			tt.Move(x+float32(i)*dx/10, y)
+			tt.MoveTo(ui.Point{X: x + float32(i)*dx/10, Y: y})
 			tt.Frame()
 		}
-		tt.Release(x+dx, y)
+		tt.Release(ui.Point{X: x + dx, Y: y})
 		tt.Frame()
 		return *got
 	}
@@ -109,15 +115,15 @@ func TestRightStripDragsLeftToStage(t *testing.T) {
 func TestShortDragReturnsWithoutClick(t *testing.T) {
 	s, got, tt := testStrip(t)
 	x, y := center(s.d.layout.cards[0])
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Frame()
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	tt.Frame()
 	for i := 1; i <= 4; i++ {
-		tt.Move(x, y+float32(i)*10)
+		tt.MoveTo(ui.Point{X: x, Y: y + float32(i)*10})
 		tt.Frame()
 	}
-	tt.Release(x, y+40)
+	tt.Release(ui.Point{X: x, Y: y + 40})
 	tt.Frame()
 	tt.Advance(time.Second)
 	if len(*got) != 0 {
@@ -128,7 +134,7 @@ func TestShortDragReturnsWithoutClick(t *testing.T) {
 func TestContextMenu(t *testing.T) {
 	s, got, tt := testStrip(t)
 	x, y := center(s.d.layout.cards[0])
-	tt.RightClickAt(x, y)
+	tt.RightClickAt(ui.Point{X: x, Y: y})
 	tt.Frame()
 	if m := tt.Menu(); len(m) == 0 || m[0] != s.a.tr().PickStage {
 		t.Fatalf("menu %v", m)
@@ -136,9 +142,31 @@ func TestContextMenu(t *testing.T) {
 	if err := tt.ChooseMenuItem(s.a.tr().CloseWindow); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	frame(tt)
 	if len(*got) != 1 || (*got)[0] != (request{actClose, "mail"}) {
 		t.Fatalf("requests %v", *got)
+	}
+}
+
+// A right click between the cards goes on to what is below the strip; one
+// on a card and a left click do not.
+func TestRightClickBetweenCardsGoesOn(t *testing.T) {
+	s, _, tt := testStrip(t)
+	n := 0
+	s.v.bare = func() { n++ }
+	last := s.d.layout.cards[1]
+	empty := ui.Point{X: last.X + last.W/2, Y: last.Y + last.H + 80}
+	tt.ClickAt(empty)
+	if n != 0 {
+		t.Fatal("handed on a left click")
+	}
+	tt.RightClickAt(empty)
+	if m := tt.Menu(); n != 1 || len(m) != 0 {
+		t.Fatalf("handed on %d clicks, menu %v", n, m)
+	}
+	tt.RightClickAt(centerPt(last))
+	if m := tt.Menu(); n != 1 || len(m) == 0 {
+		t.Fatalf("on a card: handed on %d clicks, menu %v", n-1, m)
 	}
 }
 
@@ -148,7 +176,7 @@ func TestHiddenStripHasNoHits(t *testing.T) {
 		t.Fatalf("hits %v", s.hits)
 	}
 	s.shown = false
-	tt.Frame()
+	frame(tt)
 	if len(s.hits) != 0 {
 		t.Fatalf("a hidden strip keeps hits %v", s.hits)
 	}
@@ -163,10 +191,10 @@ func TestHiddenStripHasNoHits(t *testing.T) {
 func TestStripAwayOnceStopped(t *testing.T) {
 	s, _, tt := testStrip(t)
 	s.shown = false
-	tt.Frame()
+	frame(tt)
 	for at := time.Duration(0); at < 3*time.Second; at += 10 * time.Millisecond {
 		if s.away {
-			if tt.FramePending() {
+			if tt.FrameRequested() {
 				t.Fatalf("away at %v with a frame to come", at)
 			}
 			return
@@ -197,21 +225,21 @@ func TestFooterOpensOverview(t *testing.T) {
 	}
 	// A narrow panel leaves the bottom beside it to the desktop.
 	s.a.settings.PanelWidth = 0.3
-	tt.Frame()
+	frame(tt)
 	if s.over(winapi.Point{X: stripPadLeft + 4, Y: int32(y)}) {
 		t.Fatalf("the strip takes the pointer beside a narrow panel, in %v", s.footerHit)
 	}
 	s.a.settings.PanelWidth = 1
+	frame(tt)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Frame()
-	tt.Move(x, y)
-	tt.Frame()
-	tt.ClickAt(x, y)
+	tt.ClickAt(ui.Point{X: x, Y: y})
 	tt.Frame()
 	if len(got) != 1 || got[0] != actOverview {
 		t.Fatalf("requests %v", got)
 	}
 	s.d.inOverview = true
-	tt.Frame()
+	frame(tt)
 	if s.footerHit.W != 0 {
 		t.Fatalf("the footer stays %v while the overview shows", s.footerHit)
 	}
@@ -220,8 +248,9 @@ func TestFooterOpensOverview(t *testing.T) {
 func TestShiftClickJoinsStage(t *testing.T) {
 	s, got, tt := testStrip(t)
 	s.d.model.Init("code", time.Now())
-	x, y := center(s.d.layout.cards[1])
-	tt.ClickAtWith(ui.Shift, x, y)
+	p := centerPt(s.d.layout.cards[1])
+	tt.Press(p, ui.Shift)
+	tt.Release(p)
 	tt.Frame()
 	if len(*got) != 1 || (*got)[0] != (request{actJoin, "notes"}) {
 		t.Fatalf("requests %v", *got)
@@ -231,7 +260,7 @@ func TestShiftClickJoinsStage(t *testing.T) {
 func TestSetCardSplits(t *testing.T) {
 	s, got, tt := testStrip(t)
 	s.d.sets = []*set{newSet([]*group{s.d.sets[0].apps[0], s.d.sets[1].apps[0]})}
-	tt.Frame()
+	frame(tt)
 	// The card slides to its new place first.
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -239,12 +268,12 @@ func TestSetCardSplits(t *testing.T) {
 		t.Fatalf("%d cards for one set", len(s.d.layout.cards))
 	}
 	x, y := center(s.d.layout.cards[0])
-	tt.RightClickAt(x, y)
+	tt.RightClickAt(ui.Point{X: x, Y: y})
 	tt.Frame()
 	if err := tt.ChooseMenuItem(s.a.tr().SplitSet); err != nil {
 		t.Fatalf("%v; menu %v", err, tt.Menu())
 	}
-	tt.Frame()
+	frame(tt)
 	if len(*got) != 1 || (*got)[0] != (request{actSplit, "mail"}) {
 		t.Fatalf("requests %v", *got)
 	}
@@ -257,21 +286,21 @@ func TestStagedCardSplits(t *testing.T) {
 	s.d.sets = []*set{newSet([]*group{s.d.sets[0].apps[0], s.d.sets[1].apps[0]})}
 	s.d.sets[0].staged = true
 	s.d.sets[0].windows[0].Exe = `C:\Tools\mail.exe`
-	tt.Frame()
+	frame(tt)
 	tt.Advance(time.Second)
 	tt.Frame()
 	x, y := center(s.d.layout.cards[0])
-	tt.RightClickAt(x, y)
+	tt.RightClickAt(ui.Point{X: x, Y: y})
 	tt.Frame()
 	if err := tt.ChooseMenuItem(s.a.tr().CompanionLabel); err == nil {
 		t.Fatal("the card menu picks companions")
 	}
-	tt.RightClickAt(x, y)
+	tt.RightClickAt(ui.Point{X: x, Y: y})
 	tt.Frame()
 	if err := tt.ChooseMenuItem(s.a.tr().SplitSet); err != nil {
 		t.Fatalf("%v; menu %v", err, tt.Menu())
 	}
-	tt.Frame()
+	frame(tt)
 	if len(*got) != 1 || (*got)[0] != (request{actSplit, "mail"}) {
 		t.Fatalf("requests %v", *got)
 	}
@@ -282,18 +311,18 @@ func TestDragDownReorders(t *testing.T) {
 	s, got, tt := testStrip(t)
 	x, y := center(s.d.layout.cards[0])
 	step := s.d.layout.extent / 10
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Frame()
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	tt.Frame()
 	for i := 1; i <= 10; i++ {
-		tt.Move(x, y+float32(i)*step)
+		tt.MoveTo(ui.Point{X: x, Y: y + float32(i)*step})
 		tt.Frame()
 	}
 	if c := s.a.cardDrag; c == nil || c.aim != aimSort || c.at != 1 {
 		t.Fatalf("dragged %+v", c)
 	}
-	tt.Release(x, y+10*step)
+	tt.Release(ui.Point{X: x, Y: y + 10*step})
 	tt.Frame()
 	if len(*got) != 1 || (*got)[0] != (request{actReorder, "mail"}) {
 		t.Fatalf("requests %v", *got)
@@ -331,19 +360,43 @@ func TestMarksPreviousStage(t *testing.T) {
 	s.d.model.Strip([]string{"mail", "notes", "code"})
 	s.d.model.Switch([]string{"code"}, now)
 	s.d.model.Switch([]string{"notes"}, now)
-	tt.Frame()
+	frame(tt)
 	if s.previous != "code" {
 		t.Fatalf("marked %q, want code", s.previous)
 	}
 	s.d.model.Switch([]string{"mail"}, now)
-	tt.Frame()
+	frame(tt)
 	if s.previous != "notes" {
 		t.Fatalf("marked %q, want notes", s.previous)
 	}
 	s.a.settings.MarkPrevious = false
-	tt.Frame()
+	frame(tt)
 	if s.previous != "" {
 		t.Fatalf("marked %q with the setting off", s.previous)
+	}
+}
+
+// The pointer over a card makes it grow and leaves it turned as it rests, as
+// on macOS; one being dragged turns to face the user.
+func TestHoverGrowsWithoutTurning(t *testing.T) {
+	s, _, tt := testStrip(t)
+	rest, dragged := cardTilts(s.a.settings.Tilt)
+	if rest == 0 || dragged >= rest {
+		t.Fatalf("tilts %v at rest, %v dragged", rest, dragged)
+	}
+	p := centerPt(s.d.layout.cards[0])
+	tt.MoveTo(p)
+	tt.Frame()
+	tt.Advance(2 * time.Second)
+	an := s.d.card("mail").an
+	if an.lift.Target() != cardHoverLift || an.tilt.Target() != rest || an.tilt.Peek() != rest {
+		t.Fatalf("hovered: lift %v, tilt %v→%v, want %v and %v", an.lift.Target(), an.tilt.Peek(), an.tilt.Target(), cardHoverLift, rest)
+	}
+	tt.Press(p, 0)
+	tt.MoveTo(ui.Point{X: p.X, Y: p.Y + 40})
+	tt.Frame()
+	if !s.d.card("mail").dragging || an.tilt.Target() != dragged {
+		t.Fatalf("dragged: tilt target %v, want %v", an.tilt.Target(), dragged)
 	}
 }
 
@@ -352,7 +405,7 @@ func TestMarksPreviousStage(t *testing.T) {
 // the card taking the click.
 func TestCardCloseButton(t *testing.T) {
 	s, got, tt := testStrip(t)
-	tt.Move(center(s.d.layout.cards[0]))
+	tt.MoveTo(centerPt(s.d.layout.cards[0]))
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -360,13 +413,21 @@ func TestCardCloseButton(t *testing.T) {
 	if !ok {
 		t.Fatalf("no close button on the hovered card: %q", tt.Texts())
 	}
+	// With the pointer on the card, not on the button, the button shows in
+	// full, and the strip, at rest, asks for no frame.
+	if an := s.d.card("mail").an; an == nil || an.close.Peek() != 1 {
+		t.Fatalf("the close button of the hovered card shows %v", an.close.Peek())
+	}
+	if tt.FrameRequested() {
+		t.Fatal("a strip hovered at rest asks for a frame")
+	}
 	x, y := center(r)
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Advance(time.Second)
 	if c := tt.Image().RGBAAt(int(x+r.W/4), int(y)); c.R < 150 || c.G > 100 {
 		t.Fatalf("close button under the pointer is %v, not red", c)
 	}
-	tt.ClickAt(x, y)
+	tt.ClickAt(ui.Point{X: x, Y: y})
 	tt.Frame()
 	if len(*got) != 1 || (*got)[0] != (request{actClose, "mail"}) {
 		t.Fatalf("requests %v", *got)
@@ -386,19 +447,187 @@ func TestSplitWindowCard(t *testing.T) {
 		t.Fatalf("title %q", title)
 	}
 	x, y := center(s.d.layout.cards[0])
-	tt.RightClickAt(x, y)
+	tt.RightClickAt(ui.Point{X: x, Y: y})
 	tt.Frame()
 	if err := tt.ChooseMenuItem(s.a.tr().KeepTogetherLabel); err == nil {
 		t.Fatal("the menu keeps windows together while they are not split")
 	}
 	s.a.settings.SplitWindows = true
-	tt.RightClickAt(x, y)
+	tt.RightClickAt(ui.Point{X: x, Y: y})
 	tt.Frame()
 	if err := tt.ChooseMenuItem(s.a.tr().KeepTogetherLabel); err != nil {
 		t.Fatalf("%v; menu %v", err, tt.Menu())
 	}
-	tt.Frame()
+	frame(tt)
 	if len(*got) != 1 || (*got)[0] != (request{actKeepTogether, "mail"}) {
 		t.Fatalf("requests %v", *got)
+	}
+}
+
+// A card dragged across the panel does not light it up, nor brings it in:
+// while the button is down on a card, the pointer is over nothing else.
+func TestDragOverPanelLeavesIt(t *testing.T) {
+	s, _, tt := testStrip(t)
+	from := centerPt(s.d.layout.cards[1])
+	tt.MoveTo(from)
+	tt.Frame()
+	tt.Press(from, 0)
+	tt.Frame()
+	to := centerPt(s.footerHit)
+	for i := 1; i <= 10; i++ {
+		k := float32(i) / 10
+		tt.MoveTo(ui.Point{X: from.X + (to.X-from.X)*k, Y: from.Y + (to.Y-from.Y)*k})
+		tt.Frame()
+	}
+	if s.footHover || s.v.hovered(footerKey) {
+		t.Fatal("the panel is hovered under a dragged card")
+	}
+	tt.Release(to)
+	tt.Frame()
+}
+
+// A floating strip slid out and in again takes the pointer on its cards
+// where they rest, not where they were while it was away: the poll asks it
+// whether the pointer is on a card (strip.over), to keep it in.
+func TestStripHitsAfterSlideIn(t *testing.T) {
+	s, _, tt := testStrip(t)
+	s.visible = true
+	s.setShown(false)
+	tt.Advance(2 * time.Second)
+	if !s.away {
+		t.Fatal("never away")
+	}
+	s.setShown(true)
+	tt.Advance(2 * time.Second)
+	for i, r := range s.hits {
+		if r != s.d.layout.cards[i] {
+			t.Fatalf("card %d takes the pointer at %v, resting at %v", i, r, s.d.layout.cards[i])
+		}
+	}
+	x, y := center(s.d.layout.cards[0])
+	if !s.over(winapi.Point{X: int32(x), Y: int32(y)}) {
+		t.Fatal("the pointer on a card is not over the strip")
+	}
+}
+
+// giveWay has the card of notes give way to that of another app, whose
+// windows fly into it, as a switch does once it commits.
+func giveWay(s *strip, tt *ui.Tester) {
+	s.d.sets[1] = newSet(groupsOfApps("other"))
+	s.d.landing["other"] = true
+	frame(tt)
+}
+
+// A card that gives way to another with the button down on it leaves the
+// click to the one in its place, which the user sees there as they let go.
+func TestClickGoesToTheCardInPlace(t *testing.T) {
+	press := func(t *testing.T) (*strip, *[]request, *ui.Tester, ui.Point) {
+		s, got, tt := testStrip(t)
+		p := centerPt(s.d.layout.cards[1])
+		tt.MoveTo(p)
+		frame(tt)
+		tt.Press(p, 0)
+		frame(tt)
+		return s, got, tt, p
+	}
+	for _, c := range []struct {
+		name string
+		by   []float32 // how far below where it went down the pointer goes
+		want []request
+	}{
+		{"let go where it went down", nil, []request{{actPick, "other"}}},
+		{"held by an unsteady hand", []float32{3}, []request{{actPick, "other"}}},
+		{"moved on over the card", []float32{20}, nil},
+		{"moved away and back", []float32{20, 0}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, got, tt, p := press(t)
+			giveWay(s, tt)
+			at := p
+			for _, by := range c.by {
+				at.Y = p.Y + by
+				tt.MoveTo(at)
+				frame(tt)
+			}
+			tt.Release(at)
+			frame(tt)
+			if !slices.Equal(*got, c.want) {
+				t.Errorf("requests %v, want %v", *got, c.want)
+			}
+		})
+	}
+	t.Run("let go over another card", func(t *testing.T) {
+		s, got, tt, _ := press(t)
+		giveWay(s, tt)
+		tt.Release(centerPt(s.d.layout.cards[0]))
+		frame(tt)
+		if len(*got) != 0 {
+			t.Errorf("requests %v, want none", *got)
+		}
+	})
+	t.Run("pressed on the close button", func(t *testing.T) {
+		s, got, tt := testStrip(t)
+		tt.MoveTo(centerPt(s.d.layout.cards[1]))
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		r, ok := tt.Find(s.a.tr().CloseWindow)
+		if !ok {
+			t.Fatal("no close button")
+		}
+		tt.MoveTo(centerPt(r))
+		tt.Frame()
+		tt.Press(centerPt(r), 0)
+		tt.Frame()
+		giveWay(s, tt)
+		tt.Release(centerPt(r))
+		frame(tt)
+		if len(*got) != 0 {
+			t.Errorf("requests %v, want none", *got)
+		}
+	})
+}
+
+// A card that windows land in under the resting pointer stays as it is till
+// their flights are gone and the pointer moves, but takes clicks.
+func TestLandedCardWaitsForThePointer(t *testing.T) {
+	s, got, tt := testStrip(t)
+	p := centerPt(s.d.layout.cards[1])
+	tt.MoveTo(p)
+	frame(tt)
+	s.a.hold = holdSwitch
+	giveWay(s, tt)
+	still := func(when string) {
+		t.Helper()
+		for range 3 {
+			tt.Advance(100 * time.Millisecond)
+			frame(tt)
+		}
+		an := s.d.card("other").an
+		if an.lift.Target() != 1 || an.lift.Peek() != 1 || an.close.Target() != 0 || an.label.Target() != 0 {
+			t.Fatalf("%s: lift %v, close button %v, name %v", when, an.lift.Peek(), an.close.Target(), an.label.Target())
+		}
+	}
+	still("in the air")
+	clear(s.d.landing)
+	still("landed, the flights still over it")
+	tt.MoveTo(ui.Point{X: p.X, Y: p.Y + 5})
+	still("moved under them")
+	tt.MoveTo(p)
+	s.a.hold = holdNone
+	still("the flights gone")
+	tt.MoveTo(ui.Point{X: p.X + 1, Y: p.Y + 1})
+	still("hardly moved")
+	tt.ClickAt(p)
+	tt.Frame()
+	if len(*got) != 1 || (*got)[0] != (request{actPick, "other"}) {
+		t.Fatalf("clicked: requests %v", *got)
+	}
+	// By itself, with no redraw from elsewhere.
+	tt.MoveTo(ui.Point{X: p.X, Y: p.Y + 5})
+	tt.Frame()
+	tt.Frame()
+	if an := s.d.card("other").an; an.lift.Target() != cardHoverLift {
+		t.Fatalf("the pointer moved, yet the card is to lift to %v", an.lift.Target())
 	}
 }

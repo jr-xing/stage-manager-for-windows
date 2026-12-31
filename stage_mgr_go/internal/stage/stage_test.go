@@ -248,42 +248,6 @@ func TestPreviousComesBackAsItsSet(t *testing.T) {
 	}
 }
 
-func TestCompanionJoinsTheStage(t *testing.T) {
-	var d Display
-	d.Init("files", t0)
-	d.Strip([]string{"files", "chrome"})
-	// A commit dialog opened from the file manager comes beside it.
-	if got, want := d.Coming("svn", true), []string{"files", "svn"}; !slices.Equal(got, want) {
-		t.Fatalf("coming %v, want %v", got, want)
-	}
-	if got, want := d.Coming("chrome", false), []string{"chrome"}; !slices.Equal(got, want) {
-		t.Fatalf("coming %v, want %v", got, want)
-	}
-	// On an empty stage it is the stage.
-	var e Display
-	if got, want := e.Coming("svn", true), []string{"svn"}; !slices.Equal(got, want) {
-		t.Fatalf("coming %v on an empty stage, want %v", got, want)
-	}
-}
-
-func TestCompanionInASetBringsTheSet(t *testing.T) {
-	var d Display
-	d.Init("files", t0)
-	d.Strip([]string{"files", "svn", "chrome"})
-	d.Switch(d.Coming("svn", true), t0)
-	// The user leaves for another app mid-commit and comes back to the
-	// dialog: the file manager comes back with it.
-	d.Switch([]string{"chrome"}, t0)
-	if got, want := d.Coming("svn", true), []string{"files", "svn"}; !slices.Equal(got, want) {
-		t.Fatalf("coming %v, want %v", got, want)
-	}
-	// Alone in the strip, it joins.
-	d.Split("svn")
-	if got, want := d.Coming("svn", true), []string{"chrome", "svn"}; !slices.Equal(got, want) {
-		t.Fatalf("coming %v, want %v", got, want)
-	}
-}
-
 func TestInsertPutsSetInSlot(t *testing.T) {
 	var d Display
 	d.Init("code", t0)
@@ -638,5 +602,27 @@ func TestRekeyKeptStripSplitsTheStagesCard(t *testing.T) {
 	}
 	if got := d.Stage(); !slices.Equal(got, []string{"chrome"}) {
 		t.Fatalf("stage merged %v", got)
+	}
+}
+
+// A card dropped on another goes in front of it, in its slot, and they come
+// on the stage together from then on.
+func TestMergePutsSetIntoAnother(t *testing.T) {
+	var d Display
+	d.Init("stage", t0)
+	present := []string{"stage", "a", "b", "c", "d"}
+	d.Strip(present)
+	if !d.Merge("d", "b") || !d.Merge("a", "d") {
+		t.Fatal("did not merge")
+	}
+	if got, want := d.Strip(present), [][]string{{"a", "d", "b"}, {"c"}}; !slices.EqualFunc(got, want, slices.Equal[[]string]) {
+		t.Fatalf("strip %v, want %v", got, want)
+	}
+	if d.Merge("a", "b") || d.Merge("gone", "c") || d.Merge("c", "stage") || d.Merge("stage", "c") {
+		t.Fatal("merged what cannot be")
+	}
+	d.Switch(d.SetOf("b"), t0)
+	if got := d.Stage(); !slices.Equal(got, []string{"a", "d", "b"}) {
+		t.Fatalf("stage %v", got)
 	}
 }

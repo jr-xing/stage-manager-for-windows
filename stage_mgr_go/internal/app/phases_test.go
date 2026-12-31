@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/e1roy/stage_manager_for_windows/internal/winapi"
 )
@@ -53,13 +54,15 @@ func TestTripRefusesWhatItsCourseDoesNot(t *testing.T) {
 }
 
 func TestTripProgressFollowsItsPhase(t *testing.T) {
-	tr := &trip{phase: tripHolding, span: 1}
-	if p := tr.progress(tr.start.Add(5)); p != 0 {
+	now := time.Now()
+	waits, turned := &flight{}, &flight{turned: true}
+	tr := &trip{phase: tripHolding, span: 10, turned: now}
+	if p := tr.progress(waits, now.Add(5)); p != 0 {
 		t.Fatalf("holding, it is at %v, want 0", p)
 	}
-	tr.phase, tr.stoppedAt = tripStopped, 0.4
-	if p := tr.progress(tr.start.Add(5)); p != 0.4 {
-		t.Fatalf("stopped, it is at %v, want where it stopped", p)
+	// Flights turned back mid-way are on the move before take-off.
+	if p := tr.progress(turned, now.Add(5)); p != 0.5 {
+		t.Fatalf("turned back, it is at %v, want 0.5", p)
 	}
 	if tripPending.flown() || tripHolding.flown() || !tripStopped.flown() || !tripDone.flown() {
 		t.Fatal("flown: from take-off on")
@@ -74,6 +77,8 @@ func TestOverviewCourse(t *testing.T) {
 		{ovShooting, ovShowing, ovHolding, ovOpening, ovOpen, ovClosing, ovLanding, ovLanded, ovHidden},
 		// Closed as it was still opening.
 		{ovShooting, ovShowing, ovHolding, ovOpening, ovClosing, ovLanding, ovLanded, ovHidden},
+		// Called back as it was closing, and closed again.
+		{ovShooting, ovShowing, ovHolding, ovOpening, ovOpen, ovClosing, ovOpening, ovClosing, ovLanding, ovLanded, ovHidden},
 		// Gone before any window left: it only hides.
 		{ovShooting, ovHidden},
 		{ovShooting, ovShowing, ovHidden},
@@ -101,6 +106,8 @@ func TestOverviewRefusesWhatItsCourseDoesNot(t *testing.T) {
 		{ovClosing, ovHidden, "the windows land before it hides"},
 		{ovLanding, ovHidden, "the windows land before it hides"},
 		{ovLanded, ovLanded, "it lands once"},
+		{ovLanding, ovOpening, "landing, the real windows are due back: it opens anew after"},
+		{ovLanded, ovOpening, "the real windows are back: it opens anew after"},
 		{ovOpen, ovOpening, "it opens once"},
 	} {
 		o := &overview{phase: c.from}
@@ -215,7 +222,7 @@ func TestEveryActionDispatched(t *testing.T) {
 		return false
 	})
 	// Those with an entry point of their own instead.
-	own := map[action]bool{actOverview: true, actMove: true, actReorder: true, actDrop: true}
+	own := map[action]bool{actOverview: true, actMove: true, actReorder: true, actMerge: true, actDrop: true}
 	for act := action(0); act < actCount; act++ {
 		if own[act] {
 			continue
@@ -233,5 +240,5 @@ var actionByName = map[string]action{
 	"actPick": actPick, "actJoin": actJoin, "actSplit": actSplit,
 	"actClose": actClose, "actFront": actFront, "actUnstage": actUnstage,
 	"actKeepTogether": actKeepTogether, "actOverview": actOverview, "actMove": actMove,
-	"actReorder": actReorder, "actApart": actApart, "actName": actName, "actDrop": actDrop,
+	"actReorder": actReorder, "actMerge": actMerge, "actApart": actApart, "actName": actName, "actDrop": actDrop,
 }

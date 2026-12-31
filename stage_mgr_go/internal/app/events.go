@@ -33,12 +33,12 @@ func (a *App) hookEvents() {
 
 // syncHooks installs or releases the keyboard and mouse hooks that take
 // shortcuts and clicks from Windows (Win+D/Win+M, the minimize button,
-// Win+Tab, Alt+Tab, Win+W), and the stage's hot keys (stagekeys.go), each as the
-// settings, the displays and quitting ask. Whether a hook is wanted depends
-// on all three, so it runs after any of them changes: from syncDisplays,
-// which applySettings and every change of the displays go through, and from
-// shutdown. It is the only caller of the sync* functions of the hooks
-// (TestHooksSyncTogether).
+// Win+Tab, Alt+Tab, Win+W), the stage's hot keys (stagekeys.go) and the
+// shortcut for exceptions, each as the settings, the displays and quitting
+// ask. Whether a hook is wanted depends on all three, so it runs after any of
+// them changes: from syncDisplays, which applySettings and every change of
+// the displays go through, and from shutdown. It is the only caller of the
+// sync* functions of the hooks (TestHooksSyncTogether).
 func (a *App) syncHooks() {
 	a.syncWinDesktop()
 	a.syncMinButton()
@@ -47,6 +47,7 @@ func (a *App) syncHooks() {
 	a.syncStageKeys()
 	a.syncNewStageKey()
 	a.syncStageEscape()
+	a.syncExceptionKey()
 }
 
 // Give the native shortcuts back whenever stages are not being hidden or
@@ -443,7 +444,7 @@ func (a *App) settleMinimize(h winapi.HWND, t *minimizeTarget) {
 	if !a.live(t.d) {
 		return
 	}
-	a.windows = a.cat.Windows()
+	a.listWindows()
 	var left []catalog.Window
 	for _, w := range a.windows {
 		if w.HWND != t.root && !a.hidden(w) && a.displayOf(w) == t.d && t.d.model.OnStage(w.App) {
@@ -493,12 +494,122 @@ func (a *App) syncWinTab() {
 // View does, or puts them back if they are out, as a second Win+Tab closes
 // Task View.
 func (a *App) winTab() {
-	if a.anyOverview() {
+	// Closing already, they are called back instead (reopen).
+	if slices.ContainsFunc(a.overviews(), func(o *overview) bool { return !o.phase.closing() }) {
 		debugf("win+tab: overviews close")
 		a.closeOverviews(nil)
 		return
 	}
 	a.openOverviews(a.displays, time.Now())
+}
+
+// wantedExceptionKey is the shortcut for exceptions to take, as the settings
+// have it, or "": with no managed display there is nothing to leave an app
+// out of, and the apps that use the same keys have them back. So has the
+// settings window, while it records a shortcut, this or another: Windows
+// would keep the keys pressed from it.
+func (a *App) wantedExceptionKey() string {
+	if a.quitting || a.recordingKey || a.keying || !slices.ContainsFunc(a.displays, a.managed) {
+		return ""
+	}
+	return a.settings.ExceptionKey
+}
+
+func (a *App) syncExceptionKey() {
+	want := a.wantedExceptionKey()
+	if want == a.exceptionKey {
+		if want == "" {
+			a.exceptionKeyTaken = false
+		}
+		return
+	}
+	if a.exceptionKey != "" {
+		mygo.GlobalShortcut.Unregister(a.exceptionKey)
+		a.exceptionKey = ""
+	}
+	if want == "" {
+		a.exceptionKeyTaken = false
+		return
+	}
+	// Windows refuses it while another program has registered the same keys.
+	if err := mygo.GlobalShortcut.Register(want, a.toggleException); err != nil {
+		if !a.exceptionKeyTaken {
+			log.Println("stagebar: taking "+want+":", err)
+		}
+		a.exceptionKeyTaken = true
+		return
+	}
+	a.exceptionKey, a.exceptionKeyTaken = want, false
+}
+
+// recordKey lets go of the shortcut for exceptions while the settings record
+// one, on, and takes it, or the one recorded, after.
+func (a *App) recordKey(on bool) {
+	a.recordingKey = on
+	a.syncHooks()
+}
+
+// keyFree reports whether Windows would give the app the shortcut key: it
+// does not while another program has it, or it is Windows' own.
+func (a *App) keyFree(key string) bool {
+	if err := mygo.GlobalShortcut.Register(key, func() {}); err != nil {
+		debugf("shortcut %s: %v", key, err)
+		return false
+	}
+	mygo.GlobalShortcut.Unregister(key)
+	return true
+}
+
+// toggleException makes the app of the window in front an exception, which
+// stays on the desktop as the stages change, or takes it back, which puts
+// it on the stage. The desktop, the taskbar and Stage Manager's own windows
+// are never listed, so they are left alone.
+func (a *App) toggleException() {
+	// Mid-switch, in an overview or during a minimize the windows are on
+	// their way somewhere, and the foreground may not be the user's choice.
+	if !a.ready || a.quitting || a.busy() || len(a.minimizing) > 0 {
+		debugf("exception shortcut ignored: ready=%v hold=%v", a.ready, a.hold)
+		return
+	}
+	h := catalog.RootOwner(winapi.Foreground())
+	a.listWindows()
+	s, on, ok := a.exceptionToggled(h)
+	if !ok {
+		debugf("exception shortcut: %x is no app's window", h)
+		return
+	}
+	debugf("exception shortcut: %x is an exception now: %v", h, on)
+	a.applySettings(s)
+	if sw := a.settingsUI; sw != nil {
+		sw.win.Update(sw.load)
+	}
+	w, listed := a.freed(h)
+	if !on {
+		// No event tells of the foreground, as it did not change: follow it
+		// here, or the app would be in front without being on the stage.
+		a.onForeground(h)
+		w, listed = a.listed(h)
+	}
+	if listed {
+		a.tellException(w, !on)
+	}
+}
+
+// exceptionToggled is the settings with the app of window h, as last
+// listed, made an exception or no longer one, and which of the two (on).
+// It is not ok for a window that is not listed, or whose program Windows
+// does not tell.
+func (a *App) exceptionToggled(h winapi.HWND) (s settings.Settings, on, ok bool) {
+	w, free := a.freed(h)
+	if !free {
+		if w, ok = a.listed(h); !ok {
+			return s, false, false
+		}
+	}
+	if w.Exe == "" {
+		return s, false, false
+	}
+	return a.settings.WithCompanion(w.Exe, !free), !free, true
 }
 
 func (a *App) onWinEvent(event uint32, h winapi.HWND) {
@@ -507,6 +618,11 @@ func (a *App) onWinEvent(event uint32, h winapi.HWND) {
 	}
 	switch event {
 	case winapi.EventSystemMinimizeStart:
+		if _, ok := a.freed(h); ok {
+			// Windows' alone, but the foreground it leaves goes to another
+			// window, as when one closes.
+			a.noteClosed(h)
+		}
 		a.onMinimizeStart(h)
 		return
 	case winapi.EventSystemMinimizeEnd:
@@ -603,7 +719,7 @@ func (a *App) onForeground(h winapi.HWND) {
 	}
 	if a.settings.StageList {
 		// The list of the stage's windows rings the one the user is in.
-		a.redraw()
+		a.redrawFronts()
 	}
 	debugf("foreground %x %q at %v iconic=%v parked=%v", h, winapi.ClassName(h), winapi.WindowRect(h), winapi.IsIconic(h), a.park.IsParked(catalog.RootOwner(h)))
 	if catalog.IsDesktop(h) {
@@ -663,8 +779,13 @@ func (a *App) settleForeground() {
 		return
 	}
 	root := catalog.RootOwner(h)
-	a.windows = a.cat.Windows()
+	a.listWindows()
 	w, ok := a.listed(root)
+	if !ok && a.exempt(root) {
+		// An exception comes in front of the stage and leaves it as it is.
+		a.fg.h = 0
+		return
+	}
 	if !ok {
 		// New windows often get their title, or show, a moment after
 		// they are activated.
@@ -707,14 +828,27 @@ func (a *App) settleForeground() {
 	}
 	// The app comes with the apps of its set, as on macOS. The system
 	// already brought its window up: the stage it leaves fades under it.
-	// A companion, as a TortoiseSVN dialog opened from the file manager,
-	// comes beside the stage instead and leaves it with its windows.
-	a.switchStage(d, d.model.Coming(w.App, a.settings.Companion(w.Exe)), w.HWND, false, true)
+	a.switchStage(d, d.model.SetOf(w.App), w.HWND, false, true)
 }
 
-// noteClosed remembers a window that closed or hid while on a stage, for
-// keepStage.
+// freed is the window of handle h, of an exception, as last listed.
+func (a *App) freed(h winapi.HWND) (catalog.Window, bool) {
+	i := slices.IndexFunc(a.free, func(w catalog.Window) bool { return w.HWND == h })
+	if i < 0 {
+		return catalog.Window{}, false
+	}
+	return a.free[i], true
+}
+
+// noteClosed remembers a window that closed or hid while on a stage, or
+// beside one as those of exceptions are, for keepStage.
 func (a *App) noteClosed(h winapi.HWND) {
+	if w, ok := a.freed(h); ok {
+		if d := a.displayOf(w); d != nil && a.managed(d) && !d.model.Empty() {
+			a.closed.h, a.closed.d, a.closed.at = h, d, time.Now()
+		}
+		return
+	}
 	w, ok := a.listed(h)
 	if !ok || a.park.IsParked(h) {
 		return
@@ -796,6 +930,7 @@ func (a *App) poll() {
 	// After the strips: a corner button joined to a strip's panel comes in
 	// as the panel does.
 	a.watchCorner(cur, now)
+	a.notice.follow()
 }
 
 // pollRate measures how long the pointer poll waits for the main thread,

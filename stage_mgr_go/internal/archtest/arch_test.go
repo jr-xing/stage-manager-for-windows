@@ -70,6 +70,8 @@ func TestLayers(t *testing.T) {
 		"i18n":     {},
 		"update":   {},
 		"archtest": {},
+		// Measurements alone: it is handed names, not windows.
+		"appshadow": {},
 	}
 	for _, f := range sources(t) {
 		// A package not named in the table would be watched by no one:
@@ -84,7 +86,7 @@ func TestLayers(t *testing.T) {
 		ok, _ := allowed[f.pkg]
 		if f.pkg == "app" {
 			// App is the top: everything under it is allowed.
-			ok = []string{"winapi", "catalog", "parking", "stage", "settings", "i18n", "update"}
+			ok = []string{"winapi", "catalog", "parking", "stage", "settings", "i18n", "update", "appshadow"}
 		}
 		for _, imp := range f.ast.Imports {
 			path, _ := strconv.Unquote(imp.Path.Value)
@@ -198,7 +200,9 @@ func TestHooksSyncTogether(t *testing.T) {
 				if !ok {
 					return true
 				}
-				hotKey := exprText(call.Fun) == "mygo.GlobalShortcut.Register"
+				// keyFree only tries whether a key is to be had, and gives it
+				// back at once.
+				hotKey := exprText(call.Fun) == "mygo.GlobalShortcut.Register" && fn.Name.Name != "keyFree"
 				if hotKey || isCall(call, "winapi", sel.Sel.Name) && installers.MatchString(sel.Sel.Name) {
 					touchesHooks = true
 					if !strings.HasPrefix(fn.Name.Name, "sync") {

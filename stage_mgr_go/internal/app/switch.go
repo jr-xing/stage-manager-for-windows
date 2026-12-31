@@ -97,12 +97,12 @@ func (a *App) start(r *switchRequest) {
 		return
 	}
 	sw := newStopwatch()
-	a.windows = a.cat.Windows()
+	a.listWindows()
 	sw.lap("list windows")
 	groups := a.groupsOf(d)
 	// The windows of a switch that was taken over are parked, and show on
 	// the flight layer on their way.
-	air := a.flights.airborne(d)
+	air := a.flights.airborne(d, time.Now())
 	var leaving []string
 	var departing, arriving []catalog.Window
 	for _, g := range groups {
@@ -113,7 +113,7 @@ func (a *App) start(r *switchRequest) {
 			switch {
 			case a.hidden(w) && (in || aloft && stays):
 				arriving = append(arriving, w)
-			case !stays && !a.exempt(w) && (aloft || !a.hidden(w)):
+			case !stays && (aloft || !a.hidden(w)):
 				departing = append(departing, w)
 				if !slices.Contains(leaving, g.app) {
 					leaving = append(leaving, g.app)
@@ -156,24 +156,34 @@ func (a *App) start(r *switchRequest) {
 		d.mon.Device, next, hwnds(departing), hwnds(arriving), focus, activate, followed)
 	r.focus = focus
 	a.take(holdSwitch, r)
-	// Stills taken as the pointer came to the strip are fresh enough, and
-	// the windows in the air have theirs; the rest make do with what they
-	// have rather than hold the flights still, unless they have no still.
-	var hs []winapi.HWND
+	// The windows in the air have their stills; those on the desktop make do
+	// with what they have rather than hold the flights still (media.depart).
+	// Stills put away since are unpacked meanwhile.
+	var grounded []winapi.HWND
+	wake := hwndsOf(arriving)
 	for _, w := range departing {
 		if _, aloft := air[w.HWND]; aloft {
-			continue
+			wake = append(wake, w.HWND)
+		} else {
+			grounded = append(grounded, w.HWND)
 		}
-		if st := a.media.still(w.HWND); st == nil || len(air) == 0 && time.Since(st.at) > 2*time.Second {
-			hs = append(hs, w.HWND)
-		}
+	}
+	if !followed && (activate || focus == 0 || a.park.IsParked(focus)) {
+		// Those on the desktop leave under a veil (flights.run).
+		a.flights.foresee(d, slices.DeleteFunc(slices.Clone(departing), func(w catalog.Window) bool {
+			_, aloft := air[w.HWND]
+			return aloft
+		}))
 	}
 	sw.lap("sort")
 	sw.report("switch: starting")
-	// Each leaving window gets a fresh still to fly into its card with.
-	t0 := time.Now()
-	a.media.capture(hs, false, 150*time.Millisecond, func() {
-		debugf("switch: captured %d in %v", len(hs), time.Since(t0))
+	renewed := func() {
+		// The end of a switch draws the strips by itself.
+		if !a.busy() {
+			a.redraw()
+		}
+	}
+	a.media.depart(grounded, wake, len(air) == 0, renewed, func() {
 		if !a.live(d) {
 			// The display went, or Stage Manager is quitting, while the
 			// stills were taken: its windows went home with it, and this
@@ -186,7 +196,7 @@ func (a *App) start(r *switchRequest) {
 		sw := newStopwatch()
 		defer sw.report("switch: setting the flights off")
 		// The arriving windows grow out of the cards as they show now,
-		// still turned and lifted by the pointer over them.
+		// still lifted by the pointer over them.
 		from := a.flights.cardPoses(d, arriving, true)
 		sw.lap("card poses")
 		r.commit(time.Now())
@@ -228,6 +238,14 @@ func (a *App) start(r *switchRequest) {
 		a.flights.run(d, departing, arriving, from, followed, below, hole, h.takeOff, h.land, h.stop, h.done)
 		sw.lap("flights")
 	})
+}
+
+func hwndsOf(ws []catalog.Window) []winapi.HWND {
+	out := make([]winapi.HWND, len(ws))
+	for i, w := range ws {
+		out[i] = w.HWND
+	}
+	return out
 }
 
 func hwnds(ws []catalog.Window) []string {
@@ -277,8 +295,9 @@ func (h *handover) takeOff() {
 }
 
 // land brings the arriving windows home under the flights, and shows the
-// cards the departing ones flew into under theirs.
-func (h *handover) land() {
+// cards the departing ones flew into under theirs. It runs sent as soon as
+// the windows were sent off.
+func (h *handover) land(sent func()) {
 	clear(h.d.landing)
 	// Not on a display gone or no longer managed while the flights were
 	// out: its windows went home with it (App.release), and this would
@@ -302,13 +321,15 @@ func (h *handover) land() {
 		// the window they stay under: they come home on top, and it goes back
 		// above them in the same raise, not in one of its own that would race
 		// with theirs.
-		h.a.park.UnparkUnder(h.front, parked...)
+		h.a.park.UnparkThen(h.front, sent, parked...)
 		if h.activate && !h.early && h.focus != 0 {
 			ok := winapi.Activate(h.focus)
 			debugf("activate late %x ok=%v fg=%x", h.focus, ok, winapi.Foreground())
 		}
 		h.a.livenLater(h.arriving)
+		return
 	}
+	sent()
 }
 
 // stop hands the switch over to the one asked for meanwhile, mid-flight:
@@ -363,6 +384,9 @@ type switchRequest struct {
 	// over by another that kept the window on the stage would send it to
 	// that old place the next time it left.
 	homes map[winapi.HWND]winapi.Rect
+	// picked is set for a switch asked for by a click on a card (pick):
+	// once it commits, a click on that card takes the user back (backTo).
+	picked bool
 }
 
 // inherit takes the homes of from, a request this one takes over from,
@@ -398,9 +422,16 @@ func (r *switchRequest) commit(now time.Time) {
 	switch {
 	case !r.drop.ok:
 	case r.drop.into != "":
-		r.d.model.Merge(r.dropped, r.drop.into)
+		r.d.model.Gather(r.dropped, r.drop.into)
 	default:
 		r.d.model.Place(r.dropped, below)
+	}
+	// Any other way to the stage, the taskbar, Alt+Tab or the wallpaper,
+	// ends the time a click on its card goes back: the user went on, not
+	// back, and the card, clicked, shakes.
+	r.d.pickedAt, r.d.picked = time.Time{}, nil
+	if r.picked {
+		r.d.pickedAt, r.d.picked = now, r.d.model.Stage()
 	}
 }
 
@@ -465,6 +496,7 @@ const (
 	actOverview // asked for by the strip's button rather than a card
 	actMove     // the card was dropped in the strip of another display
 	actReorder  // the card was dragged up or down its strip
+	actMerge    // the card was dropped into another of its strip
 	// A window of the list of the stage's windows (lineup.go), or all of
 	// those selected there, as a set of their own, ask for these.
 	actFront   // to come in front of the others on the stage
@@ -513,7 +545,7 @@ func (a *App) request(act action, d *display, s *set) {
 			a.askName(d, s)
 		default:
 			// One with an entry of its own (requestOverview,
-			// requestMove, requestReorder): no card asks for it here, and
+			// requestMove, requestReorder, requestMerge): no card asks for it here, and
 			// doing nothing rather than landing in the log hides nothing.
 			debugf("card request %d has its own entry point", act)
 		}
@@ -533,7 +565,39 @@ func (a *App) requestDrop(d *display, s *set, to dropSpot) {
 
 // pick puts the apps of a card on the stage, in place of those there.
 func (a *App) pick(d *display, s *set) {
-	a.switchStage(d, s.names(), s.front().HWND, true, false)
+	a.start(&switchRequest{d: d, next: s.names(), focus: s.front().HWND, activate: true, picked: true})
+}
+
+// backWithin is how long after a switch from a card a click on that card
+// brings back the stage before (settings.StagedBack), or 0 when it never
+// does: only a strip that lists the stage's card has it to click.
+func (a *App) backWithin() time.Duration {
+	if !a.settings.AllStages {
+		return 0
+	}
+	return time.Duration(a.settings.StagedBack * float64(time.Second))
+}
+
+// backTo is the card a click on the stage's card brings back, the stage
+// left for it, while that click goes back rather than shakes the card, or
+// nil.
+func (a *App) backTo(d *display, now time.Time) *set {
+	back := a.backWithin()
+	// The stage the click brought, still: not one the overview, a window
+	// dragged off the display or apps closing made since.
+	if back <= 0 || d.pickedAt.IsZero() || now.Sub(d.pickedAt) >= back || !slices.Equal(d.model.Stage(), d.picked) {
+		return nil
+	}
+	prev := d.model.Previous()
+	if len(prev) == 0 {
+		return nil
+	}
+	for _, s := range d.sets {
+		if !s.staged && slices.Contains(s.names(), prev[0]) {
+			return s
+		}
+	}
+	return nil
 }
 
 // requestOverview opens the overview of a display once the frame is

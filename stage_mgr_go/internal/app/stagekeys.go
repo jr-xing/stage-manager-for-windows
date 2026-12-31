@@ -70,7 +70,7 @@ type hotKey struct {
 // while the settings wait for one to be pressed.
 func (a *App) wantedKey(k keyAction) string {
 	key, on := keySetting(&a.settings, k)
-	if !*on || a.keying || a.quitting || !slices.ContainsFunc(a.displays, a.managed) {
+	if !*on || a.keying || a.recordingKey || a.quitting || !slices.ContainsFunc(a.displays, a.managed) {
 		return ""
 	}
 	return *key

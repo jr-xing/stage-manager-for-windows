@@ -74,8 +74,9 @@ func TestLineupPick(t *testing.T) {
 	}
 	tiles := s.testLineupLayout().tiles
 	ctrl := func(i int) {
-		x, y := center(tiles[i])
-		tt.ClickAtWith(ui.Ctrl, x, y)
+		p := middle(tiles[i])
+		tt.Press(p, ui.Ctrl)
+		tt.Release(p)
 		tt.Frame()
 	}
 	ctrl(0)
@@ -85,7 +86,7 @@ func TestLineupPick(t *testing.T) {
 	}
 	choose := func(i int, item string) {
 		t.Helper()
-		tt.RightClickAt(center(tiles[i]))
+		tt.RightClickAt(middle(tiles[i]))
 		tt.Frame()
 		if err := tt.ChooseMenuItem(item); err != nil {
 			t.Fatal(err)
@@ -109,13 +110,13 @@ func TestLineupPick(t *testing.T) {
 	// With every window selected there is nothing to part from.
 	ctrl(1)
 	ctrl(2)
-	tt.RightClickAt(center(tiles[0]))
+	tt.RightClickAt(middle(tiles[0]))
 	tt.Frame()
 	if slices.Contains(tt.Menu(), tr.MoveApart) {
 		t.Fatal("the whole stage can move to a new stage")
 	}
 	tt.CloseMenu()
-	tt.ClickAt(center(tiles[1]))
+	tt.ClickAt(middle(tiles[1]))
 	tt.Frame()
 	if len(s.line.picked) != 0 || (*got)[len(*got)-1] != (request{actFront, "code"}) {
 		t.Fatalf("picked %v after a click, requests %v", s.line.picked, *got)
@@ -127,30 +128,36 @@ func TestLineupPick(t *testing.T) {
 func TestLineupApartButton(t *testing.T) {
 	s, got, tt := testLineup(t)
 	tile := s.testLineupLayout().tiles[2]
-	tt.Move(center(tile))
+	tt.MoveTo(middle(tile))
 	tt.Frame()
 	tt.Frame()
-	tt.ClickAt(tile.X+lineupInset+1+10, tile.Y+lineupCaption/2)
+	tt.ClickAt(ui.Point{X: tile.X + lineupInset + 1 + 10, Y: tile.Y + lineupCaption/2})
 	tt.Frame()
 	if len(*got) != 1 || (*got)[0] != (request{actApart, "chrome"}) {
 		t.Fatalf("requests %v", *got)
 	}
 }
 
-// dragTile drags tile i of the list to x, y, a step at a time, and returns
+// middle is the middle of r.
+func middle(r ui.Rect) ui.Point {
+	x, y := center(r)
+	return ui.Point{X: x, Y: y}
+}
+
+// dragTileTo drags tile i of the list to x, y, a step at a time, and returns
 // where the strip says it would go just before it is let go.
 func dragTileTo(s *strip, tt *ui.Tester, i int, x, y float32) dropSpot {
 	x0, y0 := center(s.testLineupLayout().tiles[i])
-	tt.Move(x0, y0)
+	tt.MoveTo(ui.Point{X: x0, Y: y0})
 	tt.Frame()
-	tt.Press(x0, y0)
+	tt.Press(ui.Point{X: x0, Y: y0}, 0)
 	tt.Frame()
 	for k := float32(1); k <= 8; k++ {
-		tt.Move(x0+(x-x0)*k/8, y0+(y-y0)*k/8)
+		tt.MoveTo(ui.Point{X: x0 + (x-x0)*k/8, Y: y0 + (y-y0)*k/8})
 		tt.Frame()
 	}
 	to := s.drop
-	tt.Release(x, y)
+	tt.Release(ui.Point{X: x, Y: y})
 	tt.Frame()
 	return to
 }
@@ -205,7 +212,7 @@ func TestDropAt(t *testing.T) {
 	}
 	// The stage's own card takes nothing: the window is there already.
 	s.d.sets[0].staged = true
-	tt.Frame()
+	frame(tt)
 	if got := s.dropAt(x, y); got.ok {
 		t.Errorf("on the stage's card: %+v", got)
 	}

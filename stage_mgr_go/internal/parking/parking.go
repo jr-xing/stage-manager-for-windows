@@ -39,12 +39,15 @@ const (
 	// picture it already had.
 	moveFlags = winapi.SwpNoRedraw | winapi.SwpNoSize | winapi.SwpNoZOrder | winapi.SwpNoActivate |
 		winapi.SwpNoOwnerZOrder | winapi.SwpAsyncWindowPos
-	// A window coming home also works out its frame again. One that did so
+	// A window coming home whose frame changed while it waited (reframed)
+	// also works it out again. One that did so
 	// while it waited, as Edge and other Chromium apps do now and then, found
 	// no display there, and Chromium then makes the whole window its client
 	// area: back on the desktop DWM sees a window without a frame and gives it
 	// neither rounded corners nor a shadow, until it is resized. Asked here,
-	// the app works it out for where the window is going.
+	// the app works it out for where the window is going. Not asked of the
+	// others: an app may lay out and paint its whole window anew for it,
+	// which shows as a flash as it lands.
 	homeFlags = moveFlags | winapi.SwpFrameChanged
 	// settle is how long a window just parked or lifted is left alone by
 	// CollectEscaped: the move is sent off without waiting, and the app
@@ -61,6 +64,12 @@ type parked struct {
 	Spot  winapi.Point // where it waits
 	Owner winapi.HWND  // the window it went with, for a dialog
 	At    time.Time
+	Frame winapi.Point // the room its frame took on the desktop (winapi.FrameSize)
+}
+
+// reframed reports whether the frame of h changed since it was parked.
+func (p parked) reframed(h winapi.HWND) bool {
+	return !winapi.IsIconic(h) && winapi.FrameSize(h) != p.Frame
 }
 
 // Service parks and unparks windows. Use it from one goroutine.
@@ -69,6 +78,10 @@ type Service struct {
 	journal string
 	lifted  map[winapi.HWND]bool // parked windows home for a moment, see Lift
 	homing  map[winapi.HWND]homing
+	// restored are the windows RestoreAll sent home, and how far, for
+	// Settle to send the dialogs they opened since after them, and placed
+	// all it gave a place, dialogs included, which Settle leaves there.
+	restored, placed map[winapi.HWND]winapi.Point
 	// closed is set once Stage Manager is quitting (Close): nothing may be
 	// parked after the windows went home, or it would stay off the desktop.
 	closed bool
@@ -152,11 +165,21 @@ func (s *Service) Unpark(hs ...winapi.HWND) { s.UnparkUnder(0, hs...) }
 // windows it stays over do not come home on top of it. Raised apart, the
 // two would race: the raise asked for first may land after the other.
 func (s *Service) UnparkUnder(front winapi.HWND, hs ...winapi.HWND) {
+	s.UnparkThen(front, nil, hs...)
+}
+
+// UnparkThen is UnparkUnder that runs sent, if it is not nil, as soon as the
+// windows were sent off, for what has to change along with them: before the
+// journal is written, which waits for the disk.
+func (s *Service) UnparkThen(front winapi.HWND, sent func(), hs ...winapi.HWND) {
 	var home []winapi.HWND
 	for _, h := range hs {
 		if s.unpark(h) {
 			home = append(home, h)
 		}
+	}
+	if sent != nil {
+		sent()
 	}
 	if len(home) == 0 {
 		return
@@ -175,19 +198,32 @@ func (s *Service) unpark(h winapi.HWND) bool {
 	}
 	homes := s.homes(h)
 	for w, p := range homes {
+		reframe := s.parked[w].reframed(w)
 		delete(s.parked, w)
-		s.sendHome(w, p)
+		s.sendHome(w, p, reframe)
 	}
-	// A dialog opened while its owner was parked was placed next to the
-	// parked window: bring it along by the same distance.
 	home := homes[h]
-	dx, dy := home.X-root.Spot.X, home.Y-root.Spot.Y
-	for _, o := range catalog.OwnedWindows(h) {
-		if r := winapi.WindowRect(o); winapi.MostlyOffscreen(r) {
-			s.sendHome(o, reachable(r.Offset(dx, dy)))
+	for o, p := range strays(h, winapi.Point{X: home.X - root.Spot.X, Y: home.Y - root.Spot.Y}) {
+		if _, ok := homes[o]; !ok {
+			s.sendHome(o, p, true)
 		}
 	}
 	return true
+}
+
+// strays yields the windows owned by h that show off the desktop, and where
+// they go as h goes home, by away: a dialog opened while its owner was
+// parked was placed next to the parked window, and neither the Service nor
+// the journal knows it. Those parked along with h are among them while they
+// have yet to move: the caller knows them.
+func strays(h winapi.HWND, away winapi.Point) iter.Seq2[winapi.HWND, winapi.Point] {
+	return func(yield func(winapi.HWND, winapi.Point) bool) {
+		for _, o := range catalog.OwnedWindows(h) {
+			if r := winapi.WindowRect(o); winapi.MostlyOffscreen(r) && !yield(o, reachable(r.Offset(away.X, away.Y))) {
+				return
+			}
+		}
+	}
 }
 
 // group yields a parked window and the parked dialogs that went with it.
@@ -234,10 +270,10 @@ func reachable(r winapi.Rect) winapi.Point {
 }
 
 // sendHome moves a window back onto the desktop and follows it until it
-// gets there (Chase).
-func (s *Service) sendHome(h winapi.HWND, p winapi.Point) {
-	s.logf("home %x %q from %v to %v", h, winapi.Title(h), at(h), p)
-	if !place(h, p) {
+// gets there (Chase). With reframe, the window works out its frame again.
+func (s *Service) sendHome(h winapi.HWND, p winapi.Point, reframe bool) {
+	s.logf("home %x %q from %v to %v reframe=%v", h, winapi.Title(h), at(h), p, reframe)
+	if !place(h, p, reframe) {
 		s.logf("home %x %q: the move was refused, Chase sends it again", h, winapi.Title(h))
 	}
 	s.homing[h] = homing{to: p, at: time.Now()}
@@ -257,7 +293,7 @@ func (s *Service) Chase() {
 		case now.Sub(g.at) < chaseAfter:
 		case g.tries < chaseTries:
 			s.logf("chase %x %q at %v, not home at %v yet", h, winapi.Title(h), at(h), g.to)
-			place(h, g.to)
+			place(h, g.to, true)
 			g.at, g.tries = now, g.tries+1
 			s.homing[h] = g
 		default:
@@ -271,7 +307,22 @@ func (s *Service) Chase() {
 // Settle waits up to d for the windows sent home to get there, sending
 // them once more halfway, and fits those that do not onto the nearest
 // display: for when nothing will chase them later, as Stage Manager quits.
+// The dialogs they opened on the way, placed by where they were parked, come
+// after them.
 func (s *Service) Settle(d time.Duration) {
+	s.settle(d)
+	for h, away := range s.restored {
+		for o, p := range strays(h, away) {
+			// One that is home may show little of itself there, as it did.
+			if _, ok := s.placed[o]; !ok {
+				place(o, p, true)
+			}
+		}
+	}
+	s.restored, s.placed = nil, nil
+}
+
+func (s *Service) settle(d time.Duration) {
 	start := time.Now()
 	resent := false
 	for {
@@ -290,7 +341,7 @@ func (s *Service) Settle(d time.Duration) {
 		if !resent && el >= d/2 {
 			resent = true
 			for h, g := range s.homing {
-				place(h, g.to)
+				place(h, g.to, true)
 			}
 		}
 		// Short against the time apps take to move a window, so that
@@ -323,16 +374,16 @@ func arrived(h winapi.HWND, p winapi.Point) bool {
 // fit moves a window as little as it takes onto the nearest display.
 func fit(h winapi.HWND) {
 	r := winapi.FitOnScreen(at(h))
-	place(h, winapi.Point{X: r.Left, Y: r.Top})
+	place(h, winapi.Point{X: r.Left, Y: r.Top}, true)
 }
 
 // place moves a window home to p, or a minimized one to come back there,
 // and reports whether Windows took the move.
-func place(h winapi.HWND, p winapi.Point) bool {
+func place(h winapi.HWND, p winapi.Point, reframe bool) bool {
 	if winapi.IsIconic(h) {
 		return winapi.MoveRestored(h, p)
 	}
-	return land(h, p)
+	return land(h, p, reframe)
 }
 
 // raising counts the calls to raise: the last one asked for is the order
@@ -429,8 +480,8 @@ func (s *Service) Lift(h winapi.HWND) {
 		if s.lifted[w] {
 			continue
 		}
-		land(w, to)
 		p := s.parked[w]
+		land(w, to, p.reframed(w))
 		p.At = time.Now()
 		s.parked[w] = p
 		s.lifted[w] = true
@@ -464,9 +515,23 @@ func (s *Service) RestoreAll() {
 			to[h] = winapi.Point{X: home.Left, Y: home.Top}
 		}
 	}
+	s.restored = map[winapi.HWND]winapi.Point{}
+	for h, p := range s.parked {
+		if p.Owner != 0 {
+			continue
+		}
+		away := winapi.Point{X: to[h].X - p.Spot.X, Y: to[h].Y - p.Spot.Y}
+		s.restored[h] = away
+		for o, p := range strays(h, away) {
+			if _, ok := to[o]; !ok {
+				to[o] = p
+			}
+		}
+	}
+	s.placed = to
 	for h, p := range to {
 		if winapi.IsWindow(h) {
-			s.sendHome(h, p)
+			s.sendHome(h, p, true)
 			winapi.Redraw(h)
 		}
 	}
@@ -576,11 +641,11 @@ func (s *Service) Recover() {
 		aside(s.journal)
 		return
 	}
-	for _, e := range entries {
-		if h, p, ok := journalHome(e); ok {
-			s.sendHome(h, p)
-			winapi.Redraw(h)
-		}
+	homes := journalHomes(entries)
+	maps.Copy(homes, journalStrays(entries, homes))
+	for h, p := range homes {
+		s.sendHome(h, p, true)
+		winapi.Redraw(h)
 	}
 	if err := os.Remove(s.journal); err != nil {
 		log.Println("stagebar: removing the journal of parked windows:", err)
@@ -595,15 +660,24 @@ func Rescue(dir string) int {
 	if err != nil {
 		return 0
 	}
-	n := 0
-	for _, e := range entries {
-		if h, p, ok := journalHome(e); ok {
-			place(h, p)
+	homes := journalHomes(entries)
+	send := func(homes map[winapi.HWND]winapi.Point) {
+		for h, p := range homes {
+			place(h, p, true)
 			winapi.Redraw(h)
-			n++
 		}
 	}
-	return n
+	send(homes)
+	// Finding the dialogs lists every window, which waits for the thread that
+	// hangs should it hang doing the same: they are left then, not waited for.
+	found := make(chan map[winapi.HWND]winapi.Point, 1)
+	go func() { found <- journalStrays(entries, homes) }()
+	select {
+	case dialogs := <-found:
+		send(dialogs)
+	case <-time.After(time.Second):
+	}
+	return len(homes)
 }
 
 // readJournal reads the entries of the journal at path.
@@ -617,6 +691,37 @@ func readJournal(path string) ([]entry, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return entries, nil
+}
+
+// journalHomes says where the windows the journal lists go back to
+// (journalHome).
+func journalHomes(entries []entry) map[winapi.HWND]winapi.Point {
+	homes := map[winapi.HWND]winapi.Point{}
+	for _, e := range entries {
+		if h, p, ok := journalHome(e); ok {
+			homes[h] = p
+		}
+	}
+	return homes
+}
+
+// journalStrays says where the dialogs go that the windows of homes, which
+// journalHomes gave, opened once parked: the journal does not list them.
+func journalStrays(entries []entry, homes map[winapi.HWND]winapi.Point) map[winapi.HWND]winapi.Point {
+	out := map[winapi.HWND]winapi.Point{}
+	for _, e := range entries {
+		h := winapi.HWND(e.Handle)
+		p, ok := homes[h]
+		if !ok {
+			continue
+		}
+		for o, q := range strays(h, winapi.Point{X: p.X - e.SpotX, Y: p.Y - e.SpotY}) {
+			if _, ok := homes[o]; !ok {
+				out[o] = q
+			}
+		}
+	}
+	return out
 }
 
 // journalHome says where a window the journal lists goes back to: one
@@ -675,10 +780,11 @@ func (s *Service) parkOne(h, owner winapi.HWND, place func(r winapi.Rect) (home 
 		return false
 	}
 	home, spot := place(r)
+	frame := winapi.FrameSize(h)
 	if !move(h, spot) {
 		return false
 	}
-	s.parked[h] = parked{Home: home, Spot: spot, Owner: owner, At: time.Now()}
+	s.parked[h] = parked{Home: home, Spot: spot, Owner: owner, At: time.Now(), Frame: frame}
 	s.logf("park %x %q from %v home %v spot %v owner %x", h, winapi.Title(h), r, home, spot, owner)
 	return true
 }
@@ -715,8 +821,12 @@ func move(h winapi.HWND, p winapi.Point) bool {
 	return winapi.SetWindowPos(h, 0, p.X, p.Y, 0, 0, moveFlags)
 }
 
-// land is move for a window coming back onto the desktop (homeFlags).
-func land(h winapi.HWND, p winapi.Point) bool {
+// land is move for a window coming back onto the desktop, which with reframe
+// works out its frame again (homeFlags).
+func land(h winapi.HWND, p winapi.Point, reframe bool) bool {
+	if !reframe {
+		return move(h, p)
+	}
 	return winapi.SetWindowPos(h, 0, p.X, p.Y, 0, 0, homeFlags)
 }
 

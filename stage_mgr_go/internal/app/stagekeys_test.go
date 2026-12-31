@@ -58,13 +58,13 @@ func TestStageKeyReachesEveryWindow(t *testing.T) {
 	for _, list := range []bool{true, false} {
 		s, _, tt := testLineup(t)
 		s.a.settings.StageList = list
-		tt.Frame()
+		frame(tt)
 		cur := winapi.HWND(10)
 		var got []winapi.HWND
 		for range 4 {
 			cur = pressStageKey(s.a, s.d, cur)
 			got = append(got, cur)
-			tt.Frame()
+			frame(tt)
 		}
 		if want := []winapi.HWND{11, 20, 10, 11}; !slices.Equal(got, want) {
 			t.Errorf("list %v: went through %v, want %v", list, got, want)
@@ -101,10 +101,8 @@ func TestKeyName(t *testing.T) {
 // The settings take a new key as it is pressed, and give the old one back
 // for as long as they wait for it.
 func TestKeyField(t *testing.T) {
-	a := &App{settings: settings.Default(), media: newMedia()}
-	sw := &settingsWindow{a: a, tab: 2}
-	sw.load()
-	tt := ui.NewTester(sw.view, 760, 1000)
+	sw, tt := settingsTester(t, shortcutsTab)
+	a := sw.a
 	tt.Frame()
 	press := func() {
 		t.Helper()
@@ -123,7 +121,7 @@ func TestKeyField(t *testing.T) {
 		t.Fatalf("after Escape: waiting %v, key %q", sw.keying, sw.s.StageKey)
 	}
 	press()
-	tt.ClickAt(400, 990)
+	tt.ClickAt(ui.Point{X: 400, Y: 990})
 	tt.Frame()
 	if sw.keying != noKey || a.keying {
 		t.Fatal("still waiting after a click elsewhere")
@@ -134,6 +132,22 @@ func TestKeyField(t *testing.T) {
 	tt.Frame()
 	if sw.keying != windowsKey {
 		t.Fatal("stopped waiting at Shift+A")
+	}
+	// Nor is that of the exceptions, nor it with Shift or without.
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyD)
+	tt.Key(ui.Ctrl, ui.KeyD)
+	tt.Frame()
+	if sw.keying != windowsKey || sw.s.StageKey != settings.DefaultStageKey {
+		t.Fatalf("took the shortcut for exceptions: %q", sw.s.StageKey)
+	}
+	tt.Key(ui.Ctrl|ui.Alt, ui.KeyW)
+	tt.Frame()
+	if sw.keying != noKey || a.keying || a.settings.StageKey != "Ctrl+Alt+W" || !tt.HasText("Ctrl+Alt+W") {
+		t.Fatalf("recorded %q, waiting %v: %q", a.settings.StageKey, sw.keying, tt.Texts())
+	}
+	// The shortcut for exceptions is not to be one of these either.
+	if !sw.stageKeyHas("Ctrl+Alt+Shift+W") || sw.stageKeyHas("Ctrl+Alt+E") {
+		t.Fatal("does not tell the keys of the stages")
 	}
 }
 

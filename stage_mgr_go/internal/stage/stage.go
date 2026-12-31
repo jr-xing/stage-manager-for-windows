@@ -89,19 +89,6 @@ func (d *Display) SetOf(app string) []string {
 	return []string{app}
 }
 
-// Coming returns the apps on the stage once the user goes to a window of
-// app: its set, in place of those there. A companion, a tool used for a
-// moment beside the app it was opened from, joins them instead, unless it
-// is in a set with other apps: then the user is going back to that set.
-func (d *Display) Coming(app string, companion bool) []string {
-	if companion && !d.Empty() && !d.OnStage(app) {
-		if i := d.setIndex(app); i < 0 || len(d.sets[i]) == 1 {
-			return append(d.Stage(), app)
-		}
-	}
-	return d.SetOf(app)
-}
-
 func (d *Display) setIndex(app string) int {
 	return slices.IndexFunc(d.sets, func(s []string) bool { return slices.Contains(s, app) })
 }
@@ -284,6 +271,28 @@ func (d *Display) Move(app string, at int) {
 	d.sets = slices.Insert(d.sets, min(max(at, 0), len(d.sets)), s)
 }
 
+// Merge puts the set of app from into the set of app into, in the slot that
+// one has, as when its card is dropped on the other: they come on the stage
+// together from then on. From's apps come first, so that the card dropped is
+// the one that stays. The apps on the stage are no set to merge: others join
+// them there (Switch). It reports whether it did.
+func (d *Display) Merge(from, into string) bool {
+	i, j := d.setIndex(from), d.setIndex(into)
+	if i < 0 || j < 0 || i == j || d.OnStage(from) || d.OnStage(into) {
+		return false
+	}
+	if d.Name(into) != "" {
+		// The card dropped on keeps its name.
+		for _, app := range d.sets[i] {
+			d.Unname(app)
+		}
+	}
+	d.sets[j] = append(slices.Clone(d.sets[i]), d.sets[j]...)
+	d.sets = slices.Delete(d.sets, i, i+1)
+	d.claimNames()
+	return true
+}
+
 // Leave takes an app off the stage into a set of its own at the top of
 // the strip, as when all its windows are closed.
 func (d *Display) Leave(app string) {
@@ -399,10 +408,10 @@ func (d *Display) Place(apps []string, below string) {
 	d.claimNames()
 }
 
-// Merge puts apps off the stage in the set of app into, as when windows are
+// Gather puts apps off the stage in the set of app into, as when windows are
 // dropped on a card. Apps on the stage stay there, and with into on the stage
 // or gone, nothing moves.
-func (d *Display) Merge(apps []string, into string) {
+func (d *Display) Gather(apps []string, into string) {
 	apps = slices.DeleteFunc(slices.Clone(apps), func(a string) bool { return d.OnStage(a) || a == into })
 	if len(apps) == 0 || d.OnStage(into) || d.setIndex(into) < 0 {
 		return

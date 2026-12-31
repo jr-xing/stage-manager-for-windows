@@ -24,6 +24,12 @@ func (r Rect) Offset(dx, dy int32) Rect {
 }
 
 // Intersects reports whether two rectangles share any pixel.
+
+// Inset is r with every edge n pixels further in, or out for a negative n.
+func (r Rect) Inset(n int32) Rect {
+	return Rect{r.Left + n, r.Top + n, r.Right - n, r.Bottom - n}
+}
+
 func (r Rect) Intersects(o Rect) bool {
 	return r.Left < o.Right && o.Left < r.Right && r.Top < o.Bottom && o.Top < r.Bottom
 }
@@ -62,6 +68,7 @@ const (
 	SwpNoOwnerZOrder  = 0x0200
 	SwpAsyncWindowPos = 0x4000
 	SwpFrameChanged   = 0x0020
+	SwpShowWindow     = 0x0040
 
 	HwndTop       HWND = 0
 	HwndTopmost   HWND = ^HWND(0)     // -1
@@ -192,9 +199,6 @@ func SetTransitionsDisabled(h HWND, disabled bool) {
 	}
 	procDwmSetWindowAttribute.Call(uintptr(h), dwmwaTransitionsForceDisabled, uintptr(unsafe.Pointer(&v)), 4)
 }
-
-// DwmFlush waits for the next composition pass.
-func DwmFlush() { procDwmFlush.Call() }
 
 func Title(h HWND) string {
 	n, _, _ := procGetWindowTextLengthW.Call(uintptr(h))
@@ -329,17 +333,32 @@ func RestoredRect(h HWND) (r Rect, maximized bool, ok bool) {
 		return Rect{}, false, false
 	}
 	const restoreToMaximized = 0x2
-	n := wp.NormalPosition
-	mon := MonitorFromRect(n)
-	mi := monitorInfo(mon)
 	if wp.Flags&restoreToMaximized != 0 {
-		return mi.Work, true, true
+		return monitorInfo(MonitorFromRect(wp.NormalPosition)).Work, true, true
 	}
+	return wp.normal(h), false, true
+}
+
+// NormalRect is where a window goes, on the screen, once it is neither
+// minimized, maximized nor snapped: for a window that is none of them, where
+// it is.
+func NormalRect(h HWND) (Rect, bool) {
+	wp := windowPlacement{Length: uint32(unsafe.Sizeof(windowPlacement{}))}
+	if !boolCall(procGetWindowPlacement, uintptr(h), uintptr(unsafe.Pointer(&wp))) {
+		return Rect{}, false
+	}
+	return wp.normal(h), true
+}
+
+// normal is the normal position of the placement of window h, on the screen.
+func (wp windowPlacement) normal(h HWND) Rect {
+	n := wp.NormalPosition
 	// Placement is in workspace coordinates unless the window is a tool window.
-	if ExStyle(h)&WsExToolWindow == 0 {
-		n = n.Offset(mi.Work.Left-mi.Monitor.Left, mi.Work.Top-mi.Monitor.Top)
+	if ExStyle(h)&WsExToolWindow != 0 {
+		return n
 	}
-	return n, false, true
+	mi := monitorInfo(MonitorFromRect(n))
+	return n.Offset(mi.Work.Left-mi.Monitor.Left, mi.Work.Top-mi.Monitor.Top)
 }
 
 // MoveRestored changes where a minimized window goes back to, p in screen
@@ -415,12 +434,6 @@ func SetLayered(h HWND) {
 func SetExStyleBits(h HWND, add, remove uint32) {
 	ex := (ExStyle(h) | add) &^ remove
 	procSetWindowLongPtrW.Call(uintptr(h), uintptr(int32ToUintptr(gwlExStyle)), uintptr(ex))
-}
-
-// IsArranged reports whether Windows has the window snapped to a part of its
-// display. It is false where Windows cannot tell, before Windows 10 1903.
-func IsArranged(h HWND) bool {
-	return procIsWindowArranged.Find() == nil && boolCall(procIsWindowArranged, uintptr(h))
 }
 
 // SnapsAtEdges reports whether Windows snaps a window dragged to the edge of

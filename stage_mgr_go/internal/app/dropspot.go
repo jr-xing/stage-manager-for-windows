@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/e1roy/stage_manager_for_windows/internal/winapi"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -50,17 +51,6 @@ func (s *strip) dropAt(x, y float32) dropSpot {
 // display mon where Windows snaps windows: its sides and its top.
 func atSnapEdge(p winapi.Point, mon winapi.Rect, reach int32) bool {
 	return p.X < mon.Left+reach || p.X >= mon.Right-reach || p.Y < mon.Top+reach
-}
-
-// resized reports whether a window that went from one rectangle to another was
-// resized rather than moved. A window dragged loose from where it was snapped
-// or maximized changes size too, but keeps no side in place, where a resize
-// keeps one of each pair at least.
-func resized(from, to winapi.Rect) bool {
-	if from.W() == to.W() && from.H() == to.H() {
-		return false
-	}
-	return (from.Left == to.Left || from.Right == to.Right) && (from.Top == to.Top || from.Bottom == to.Bottom)
 }
 
 // moving reports whether the window has been moved since the drag began.
@@ -112,18 +102,21 @@ func (s *strip) followDrop(p winapi.Point) {
 // dropMark lights the strip up while it would take the window dragged over
 // it, and marks the gap the window's card would come in at. A card it would
 // join lights up itself (strip.card).
-func (s *strip) dropMark(c *ui.Context, w, h float32) {
+func (s *strip) dropMark(w, h float32) {
+	v := s.v
+	op := v.to("drop.on", b2f(s.drop.ok), fadeQuick)
+	if op == 0 {
+		return
+	}
 	accent, _ := s.a.accent()
-	band := ui.Box(c.Key("drop")).Absolute().Left(2).Top(4).Size(w-4, h-8).Radius(10).PassThrough().
-		Background(accent.Alpha(0.12)).Border(1, accent.Alpha(0.5))
-	band.Opacity(band.AnimateTo("on", b2f(s.drop.ok), fadeQuick))
+	ui.Box().Style(pos(2, 4, w-4, h-8), style.Radius(10), style.Background(accent.Alpha(0.12)),
+		style.BorderWidth(1), style.BorderColor(accent.Alpha(0.5)), style.Opacity(op))
 	if !s.drop.ok || s.drop.into != "" {
 		return
 	}
-	y := s.d.layout.gapAt(s.drop.at, h*float32(s.a.settings.CardsAt))
-	line := ui.Box(c.Key("gap")).Absolute().Left(stripPadLeft).Size(max(w-stripPadLeft-stripPadRight, 40), dropLine).
-		Radius(dropLine/2).Background(accent).Shadow(0, 1, 6, 0, ui.RGBA(0, 0, 0, 0.4)).PassThrough()
-	line.Top(line.AnimateTo("y", y, ui.Snappy) - dropLine/2)
+	y := v.to("drop.gap", s.d.layout.gapAt(s.drop.at, h*float32(s.a.settings.CardsAt)), cardSlide)
+	ui.Box().Style(pos(stripPadLeft, y-dropLine/2, max(w-stripPadLeft-stripPadRight, 40), dropLine), style.Radius(dropLine/2),
+		style.Background(accent), style.Shadow(style.BoxShadow{Y: 1, Blur: 6, Color: style.RGBA(0, 0, 0, 0.4)}))
 }
 
 // dropLine is how thick the line is that marks a gap between cards.

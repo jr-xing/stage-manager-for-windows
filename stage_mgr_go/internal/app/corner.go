@@ -6,6 +6,7 @@ import (
 
 	"github.com/e1roy/stage_manager_for_windows/internal/winapi"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -113,7 +114,7 @@ func (s *strip) setJoined(v bool) {
 	}
 	s.joined = v
 	debugf("strip %s joined to its corner=%v", s.d.mon.Device, v)
-	s.win.Invalidate()
+	s.redraw()
 }
 
 // cornerHeight is how tall the corner button below a joined strip is, in
@@ -153,20 +154,15 @@ func (s *strip) footState(hover, press bool) {
 }
 
 // redraw draws the strip again, the panel joined to the corner button
-// as the button changes: the window draws only as it is asked to. The
-// headless tests draw it without one.
+// as the button changes: the window draws only as it is asked to.
 func (s *strip) redraw() {
-	if s.win != nil {
-		s.win.Invalidate()
-	}
+	s.v.redraw()
 }
 
 // redraw draws the corner button again, as the panel joined to it
 // changes.
 func (h *cornerHint) redraw() {
-	if h.win != nil {
-		h.win.Invalidate()
-	}
+	h.v.redraw()
 }
 
 // joint is the strip whose panel the corner button joins, while it does.
@@ -205,8 +201,8 @@ func (d *display) flash(now time.Time) float32 {
 // panelEdge is the border of the overview's panel, and of the corner
 // button joined to it: faint at rest, lighter under the pointer, and
 // blue, or the accent, pressed.
-func panelEdge(hot, lit float32, accent ui.Color, outlined bool) ui.Color {
-	edge := ui.RGBA(255, 255, 255, 0.16).Mix(ui.RGBA(255, 255, 255, 0.34), hot).Mix(ui.RGBA(150, 205, 255, 0.95), lit)
+func panelEdge(hot, lit float32, accent style.Color, outlined bool) style.Color {
+	edge := style.RGBA(255, 255, 255, 0.16).Mix(style.RGBA(255, 255, 255, 0.34), hot).Mix(style.RGBA(150, 205, 255, 0.95), lit)
 	if outlined {
 		edge = edge.Mix(accent.Alpha(max(hot, lit)), max(hot, lit))
 	}
@@ -222,6 +218,7 @@ func panelEdge(hot, lit float32, accent ui.Color, outlined bool) ui.Color {
 type cornerHint struct {
 	a       *App
 	win     *mygo.Window
+	v       *surface
 	hwnd    winapi.HWND
 	d       *display // the display whose corner it is over
 	visible bool
@@ -240,11 +237,11 @@ type cornerHint struct {
 }
 
 func newCornerHint(a *App) *cornerHint {
-	h := &cornerHint{a: a}
+	h := &cornerHint{a: a, v: newSurface()}
 	h.win = mygo.NewFlyout(mygo.FlyoutOptions{Tray: a.tray, Hidden: true, Width: int(a.cornerWidth()), Height: hotCorner, Content: ui.View(h.view)})
 	h.hwnd = winapi.HWND(h.win.NativeHandle())
 	h.win.OnClose(func(e *mygo.CloseEvent) {
-		if !a.quitting {
+		if !e.Quitting {
 			e.PreventDefault()
 		}
 	})
@@ -348,7 +345,7 @@ func (h *cornerHint) follow(d *display, near float32, now time.Time) {
 	}
 	h.near = near
 	if h.visible {
-		h.win.Invalidate()
+		h.v.redraw()
 	}
 }
 
@@ -369,7 +366,7 @@ func (h *cornerHint) show(d *display) {
 		h.visible = true
 	}
 	place()
-	h.win.Invalidate()
+	h.v.redraw()
 }
 
 func (h *cornerHint) hide() {
@@ -404,62 +401,87 @@ func (h *cornerHint) click() {
 // pointer is seen to be over it; pressed, the blue fills the tile, which
 // lets go with the flash and pop of the strip's panel. Joined to the
 // strip's panel, it draws the bottom of the one button (jointView).
-func (h *cornerHint) view(c *ui.Context) {
-	c.Root().Background(ui.Transparent)
-	w, ht := c.Size()
-	el := ui.Box(c.Key("corner")).Absolute().Left(0).Top(0).Size(w, ht)
-	hovered, pressed := el.Hovered(), el.Pressed()
-	if pressed && !h.pressing {
-		h.open = h.d != nil && h.d.ov != nil && h.d.ov.phase != ovHidden
+func (h *cornerHint) view() {
+	if h.v == nil {
+		h.v = newSurface()
 	}
+	c := ui.Current()
+	c.Root().Style(style.Background(style.Transparent))
+	size := c.Size()
+	h.v.drawing(func() {
+		sz := size.Get()
+		h.draw(sz.Width, sz.Height)
+	})
+}
+
+// cornerKey is the target of the whole corner button.
+const cornerKey = "corner"
+
+func (h *cornerHint) draw(w, ht float32) {
+	v := h.v
+	t := v.target(cornerKey, ui.Rect{W: w, H: ht})
+	t.press = func() {
+		// A click closes the overview if it showed as the button went
+		// down: the press outside it may close it before the release.
+		h.open = h.d != nil && h.d.ov != nil && h.d.ov.phase != ovHidden && !h.d.ov.phase.closing()
+	}
+	hovered, pressed := v.hovered(cornerKey), v.pressed(cornerKey)
 	s := h.joint()
 	if s != nil && (hovered != h.hover || pressed != h.pressing) {
-		s.redraw()
+		s.redrawFront()
 	}
 	h.hover, h.pressing = hovered, pressed
 	now := time.Now()
 	var flash float32
 	if d := h.d; d != nil {
-		if el.Clicked() {
+		t.click = func(ui.Modifiers) {
 			h.click()
-			d.flashAt = now
-			if s != nil {
-				s.redraw()
+			d.flashAt = time.Now()
+			if s := h.joint(); s != nil {
+				s.redrawFront()
 			}
+			h.redraw()
 		}
 		flash = d.flash(now)
 	}
 	if flash > 0 {
-		c.AnimationFrame()
+		v.redraw()
 	}
 	if s != nil {
-		h.jointView(c, el, s, w, ht, flash)
+		h.jointView(s, w, ht, flash)
 		return
 	}
-	hot := el.AnimateTo("hot", b2f(hovered || pressed), fadeQuick)
+	hot := v.to("hot", b2f(hovered || pressed), fadeQuick)
 	// A peek of the settings shows the whole mark, so that its size is
 	// seen, as the strip shows its panel.
-	shown := el.AnimateTo("shown", max(cornerFaint*h.near, b2f(hovered || pressed || now.Before(h.peek))), fadeQuick)
-	down := el.AnimateTo("down", b2f(pressed), panelPress)
-	press := el.AnimateTo("press", 1-0.08*b2f(pressed), ui.Snappy)
+	shown := v.to("shown", max(cornerFaint*h.near, b2f(hovered || pressed || now.Before(h.peek))), fadeQuick)
+	if now.Before(h.peek) {
+		// The peek ends without an event to draw again for: a drawing then,
+		// not one every frame till then.
+		v.after(h.peek.Sub(now))
+	}
+	down := v.to("down", b2f(pressed), panelPress)
+	press := v.to("press", 1-0.08*b2f(pressed), precise(springFeedback, 0.0005))
 	lit := max(down, flash)
 	scale := press * (1 + 0.04*flash)
-	tileBg, mark := ui.RGBA(255, 255, 255, 0.08), ui.RGB(255, 255, 255)
+	tileBg, mark := style.RGBA(255, 255, 255, 0.08), style.RGB(255, 255, 255)
 	if h.light {
-		tileBg, mark = ui.RGBA(0, 0, 0, 0.06), ui.RGB(28, 28, 30)
+		tileBg, mark = style.RGBA(0, 0, 0, 0.06), style.RGB(28, 28, 30)
 	}
 	accent, outlined := h.a.accent()
 	const inset = 4
-	el.Children(func() {
-		tile := ui.Row(c).Absolute().Left(inset).Top(inset).Size(w-2*inset, ht-2*inset).Center().Radius(4).
-			Background(tileBg.Alpha(hot).Mix(accent, lit)).Scale(scale, scale)
-		if outlined {
-			tile.Border(1, accent.Alpha(max(hot, lit)))
-		}
-		tile.Children(func() {
-			ui.Box(c).Opacity(max(shown, lit)).Children(func() {
-				overviewGlyph(c, 16, mark.Mix(white, lit))
-			})
+	tile := style.Of(
+		style.Position(style.Absolute), style.Left(inset), style.Top(inset),
+		style.Width(w-2*inset), style.Height(ht-2*inset),
+		style.Align(style.Center), style.Justify(style.Center), style.Radius(4),
+		style.Background(tileBg.Alpha(hot).Mix(accent, lit)), style.Scale(scale),
+	)
+	if outlined {
+		tile = style.Of(tile, style.BorderWidth(1), style.BorderColor(accent.Alpha(max(hot, lit))))
+	}
+	ui.Row().Style(tile).Children(func() {
+		ui.Box().Style(style.Opacity(max(shown, lit))).Children(func() {
+			overviewGlyph(16, mark.Mix(white, lit))
 		})
 	})
 }
@@ -470,15 +492,19 @@ func (h *cornerHint) view(c *ui.Context) {
 // shown as the panel is. It holds still on a press, as the panel does
 // joined: the two would part were either to shrink. While the overview
 // shows, the panel is gone, and it is a button on its own.
-func (h *cornerHint) jointView(c *ui.Context, el ui.Element, s *strip, w, ht, flash float32) {
-	a, d := h.a, h.d
+func (h *cornerHint) jointView(s *strip, w, ht, flash float32) {
+	a, d, v := h.a, h.d, h.v
 	hovered := h.hover || s.footHover
 	pressed := h.pressing || s.footPress
 	alone := d.inOverview
 	now := time.Now()
-	shown := el.AnimateTo("shown", max(h.near, b2f(hovered || pressed || now.Before(h.peek) || now.Before(a.panelUntil))), fadeQuick)
-	hot := el.AnimateTo("hot", b2f(hovered), fadeQuick)
-	down := el.AnimateTo("down", b2f(pressed), panelPress)
+	shown := v.to("shown", max(h.near, b2f(hovered || pressed || now.Before(h.peek) || now.Before(a.panelUntil))), fadeQuick)
+	if until := later(h.peek, a.panelUntil); now.Before(until) {
+		// The peek ends without an event to draw again for.
+		v.after(until.Sub(now))
+	}
+	hot := v.to("hot", b2f(hovered), fadeQuick)
+	down := v.to("down", b2f(pressed), panelPress)
 	lit := max(down, flash)
 	op := max(shown, flash)
 	accent, outlined := a.accent()
@@ -492,33 +518,39 @@ func (h *cornerHint) jointView(c *ui.Context, el ui.Element, s *strip, w, ht, fl
 	if alone {
 		g, _, y = jointGlyphBox(0, ht, bw)
 	}
-	radii := [4]float32{0, 0, jointRadius, jointRadius}
+	radius := style.Radius(0, 0, jointRadius, jointRadius)
 	if alone {
-		radii = [4]float32{jointRadius, jointRadius, jointRadius, jointRadius}
+		radius = style.Radius(jointRadius)
 	}
-	el.Children(func() {
-		// The bottom of the glass of the whole button; alone, it shows
-		// what it can of it.
-		if b := s.glass.bmp; b != nil {
-			ui.Box(c).Absolute().Left(0).Top(0).Size(bw, ht).Radius(radii[:]...).Clip().Opacity(op).Children(func() {
-				top := p.h
-				if alone {
-					top = 0
-				}
-				ui.Image(c, b).Absolute().Left(0).Top(-top).Size(bw, top+ht).Fit(ui.FillBox)
-			})
-		}
-		pane := ui.Box(c).Absolute().Left(0).Top(0).Size(bw, ht).Background(bg).BorderColor(edge).Opacity(op).Radius(radii[:]...)
-		if alone {
-			pane.BorderWidth(1)
-		} else {
-			// The bottom of the one outline: none toward the panel.
-			pane.BorderWidth(0, 1, 1, 1)
-		}
-		if y >= 0 && g >= 8 {
-			ui.Box(c).Absolute().Left((bw - g) / 2).Top(y).Opacity(op).Children(func() {
-				overviewGlyph(c, g, white)
-			})
-		}
-	})
+	box := style.Of(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Width(bw), style.Height(ht), radius, style.Opacity(op))
+	// The bottom of the glass of the whole button; alone, it shows what it
+	// can of it.
+	if b := s.glass.bmp; b != nil {
+		ui.Box().Style(box, style.Overflow(style.Clip)).Children(func() {
+			top := p.h
+			if alone {
+				top = 0
+			}
+			ui.Image(b).Fit(ui.FillBox).Style(style.Position(style.Absolute), style.Left(0), style.Top(-top), style.Width(bw), style.Height(top+ht))
+		})
+	}
+	// The bottom of the one outline: none toward the panel.
+	border := style.BorderWidth(0, 1, 1, 1)
+	if alone {
+		border = style.BorderWidth(1)
+	}
+	ui.Box().Style(box, style.Background(bg), style.BorderColor(edge), border)
+	if y >= 0 && g >= 8 {
+		ui.Box().Style(style.Position(style.Absolute), style.Left((bw-g)/2), style.Top(y), style.Opacity(op)).Children(func() {
+			overviewGlyph(g, white)
+		})
+	}
+}
+
+// later is the later of two times.
+func later(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
 }

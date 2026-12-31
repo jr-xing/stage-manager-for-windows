@@ -18,12 +18,11 @@ func TestNamedCard(t *testing.T) {
 		t.Fatal("a name before any was given")
 	}
 	s.d.sets[1].name = "Trip"
-	tt.Frame()
+	frame(tt)
 	if !tt.HasText("Trip") {
 		t.Fatalf("the name does not show: %v", tt.Texts())
 	}
-	x, y := center(s.d.layout.cards[1])
-	tt.RightClickAt(x, y)
+	tt.RightClickAt(middle(s.d.layout.cards[1]))
 	tt.Frame()
 	if err := tt.ChooseMenuItem(i18n.For(i18n.English).NameStage); err != nil {
 		t.Fatal(err)
@@ -45,15 +44,15 @@ func TestNaming(t *testing.T) {
 	d.model.Switch([]string{"mail", "notes"}, now)
 	d.model.Switch([]string{"code"}, now)
 	a.arrange(d, groups, now)
-	n := &namer{a: a, d: d, apps: []string{"gone", "mail", "notes"}}
+	n := &namer{a: a, d: d, apps: []string{"gone", "mail", "notes"}, text: ui.NewSignal("")}
 	tt := ui.NewTester(n.view, namerWidth, namerHeight)
 	tt.Frame()
 	tt.Type("Trip")
 	tt.Frame()
-	if n.text != "Trip" {
-		t.Fatalf("typed %q: the field has no focus", n.text)
+	if n.text.Peek() != "Trip" {
+		t.Fatalf("typed %q: the field has no focus", n.text.Peek())
 	}
-	a.setName(d, n.apps, n.text)
+	a.setName(d, n.apps, n.text.Peek())
 	if d.model.Name("notes") != "Trip" || d.model.Name("code") != "" || d.sets[0].name != "Trip" {
 		t.Fatalf("names %q and %q, card %q", d.model.Name("notes"), d.model.Name("code"), d.sets[0].name)
 	}

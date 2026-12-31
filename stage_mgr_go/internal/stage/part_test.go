@@ -68,7 +68,7 @@ func TestPlace(t *testing.T) {
 }
 
 // Dropped on a card, they join it, under its name.
-func TestMerge(t *testing.T) {
+func TestGather(t *testing.T) {
 	all := []string{"a", "b", "x", "y"}
 	var d Display
 	d.Init("a", t0)
@@ -76,13 +76,13 @@ func TestMerge(t *testing.T) {
 	d.Switch([]string{"a", "b"}, t0)
 	d.SetName("x", "mail")
 	d.Switch([]string{"a"}, t0)
-	d.Merge([]string{"b"}, "x")
+	d.Gather([]string{"b"}, "x")
 	if got := d.Strip(all); !equalSets(got, [][]string{{"x", "b"}, {"y"}}) || d.Name("b") != "mail" {
 		t.Fatalf("strip %v, name %q", got, d.Name("b"))
 	}
 	// A card that is gone, or went on the stage meanwhile, takes nothing.
-	d.Merge([]string{"y"}, "gone")
-	d.Merge([]string{"y"}, "a")
+	d.Gather([]string{"y"}, "gone")
+	d.Gather([]string{"y"}, "a")
 	if got := d.Strip(all); !equalSets(got, [][]string{{"x", "b"}, {"y"}}) {
 		t.Fatalf("strip %v", got)
 	}

@@ -5,6 +5,7 @@ import (
 
 	"github.com/e1roy/stage_manager_for_windows/internal/winapi"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,7 +15,7 @@ type namer struct {
 	a    *App
 	d    *display
 	apps []string // the set's, as they were when it was asked for
-	text string
+	text *ui.Signal[string]
 	hint string // what the card is called without a name
 	win  *mygo.Window
 	// back is the window the user was in, which gets the focus again.
@@ -35,7 +36,7 @@ func (a *App) askName(d *display, s *set) {
 		back = n.back
 		n.win.Destroy()
 	}
-	n := &namer{a: a, d: d, apps: d.model.SetOf(s.key), text: d.model.Name(s.key), hint: s.title(), back: back}
+	n := &namer{a: a, d: d, apps: d.model.SetOf(s.key), text: ui.NewSignal(d.model.Name(s.key)), hint: s.title(), back: back}
 	n.win = mygo.NewWindow(mygo.WindowOptions{
 		Title: a.tr().NameStageTitle, Width: namerWidth, Height: namerHeight, UseContentSize: true,
 		DisableResize: true, DisableMinimize: true, DisableMaximize: true, SkipTaskbar: true, AlwaysOnTop: true,
@@ -82,20 +83,19 @@ func (n *namer) leave() {
 	}
 }
 
-func (n *namer) view(c *ui.Context) {
+func (n *namer) view() {
 	tr := n.a.tr()
-	root := ui.Row(c).Fill().AlignItems(ui.Center).Gap(8).Padding(0, 14)
-	root.Children(func() {
-		in := ui.TextInput(c, &n.text).Placeholder(n.hint).Label(tr.NameStageTitle).Grow(1).Shrink(1).MinWidth(0).AutoFocus()
-		save := in.Submitted()
-		if ui.PrimaryButton(c, tr.Save).Clicked() || save {
-			n.a.setName(n.d, n.apps, n.text)
-			post(n.win.Close)
-		}
-	})
-	if root.Shortcut(0, ui.KeyEscape) {
-		post(n.win.Close)
+	leave := func() { post(n.win.Close) }
+	save := func() {
+		n.a.setName(n.d, n.apps, n.text.Peek())
+		leave()
 	}
+	ui.Row().Style(fillWindow, style.Align(style.Center), style.Gap(8), style.Padding(0, 14)).
+		OnShortcut(0, ui.KeyEscape, leave).Children(func() {
+		in := ui.TextInput(n.text).Placeholder(n.hint).OnSubmit(save)
+		in.Label(tr.NameStageTitle).AutoFocus().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0))
+		ui.PrimaryButton(tr.Save).OnClick(save)
+	})
 }
 
 // setName names the set of apps, by the first of them still around: some

@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/e1roy/stage_manager_for_windows/internal/winapi"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,26 +17,31 @@ import (
 // about and the icons, keeps to the right edge, and the windows behind a
 // card peek out toward the stage.
 const (
-	stripPadLeft    = 18
-	stripPadRight   = 22
-	stripMargin     = 28
-	minCardScale    = 0.46
-	tiltStep        = 4 // degrees a resting card turns for each step of the tilt setting: the default 6 turns it 24°
-	cardPerspective = 640
-	maxStacked      = 3
+	stripPadLeft  = 18
+	stripPadRight = 12 // a turned card shows narrower than its place, which adds to this; a flat one still has room to grow under the pointer and shake
+	stripMargin   = 28
+	minCardScale  = 0.46
+	tiltStep      = 4 // degrees a resting card turns for each step of the tilt setting: the default 6 turns it 24°
+	maxStacked    = 3
 	// The cards keep clear of a band at the bottom of the strip, where the
 	// panel that opens the overview shows, footerInset above the strip's
 	// bottom edge and as far below the cards.
 	footerInset = 14
+	// A card is no taller than maxCardHeight, and grows by cardHoverLift
+	// under the pointer: together, the most a still in it shows at. Growing
+	// is all a card does there, by as much as measured on macOS (6 to 7%).
+	maxCardHeight = 172
+	cardHoverLift = 1.065
 )
 
 // panel is the size of the panel that opens the overview, as the settings
 // give it: its width a share of the cards', and its height in DIPs.
 type panel struct{ share, h float32 }
 
-// cardTilts returns the degrees a resting card turns at a tilt setting, and
-// a hovered one, which turns a quarter of that to face the user.
-func cardTilts(level int) (rest, hover float32) {
+// cardTilts returns the degrees a card in the strip turns at a tilt setting,
+// the pointer over it or not, as on macOS, and one being dragged, which
+// turns a quarter of that to face the user.
+func cardTilts(level int) (rest, dragged float32) {
 	rest = float32(level) * tiltStep
 	return rest, rest / 4
 }
@@ -79,7 +85,7 @@ type stripLayout struct {
 // the cards goes, as a share of the way down (settings.CardsAt).
 func layoutStrip(n int, width, height, scroll, gap float32, p panel, head, at float32, right bool) stripLayout {
 	pw := max(width-stripPadLeft-stripPadRight, 40)
-	ph := min(pw*0.66, 172)
+	ph := min(pw*0.66, maxCardHeight)
 	extent := ph + gap
 	// The highest a card may start, below the list, and the lowest it may
 	// end: above the panel's band.
@@ -139,6 +145,38 @@ func (l stripLayout) nearestSlot(y float32) int {
 		}
 	}
 	return best
+}
+
+// passCard is how far past the middle of another card, as a share of the
+// distance between two, a card dragged up or down the strip goes before
+// that one makes way for it. Short of it, it is over the card, and may be
+// dropped into it.
+const passCard = 0.15
+
+// overCard tells what card from of the strip is over, dragged to height y,
+// with room made for it at slot room: the card it may be dropped into, or -1
+// for none, and the slot room is made at now, right before that card, which
+// so stays where it is, or at y. Pass is passCard, or more to keep over the
+// card longer.
+func (l stripLayout) overCard(from, room int, y, pass float32) (slot, over int) {
+	to := l.nearestSlot(y)
+	if to == room {
+		return room, -1
+	}
+	before, way := to-1, float32(1)
+	if to < room {
+		before, way = to+1, -1
+	}
+	if c := l.cards[to]; (y-(c.Y+c.H/2))*way > pass*l.extent {
+		return to, -1
+	}
+	slots, _ := makeRoom(len(l.cards), from, before)
+	for i, at := range slots {
+		if i != from && at == to {
+			return before, i
+		}
+	}
+	return to, -1
 }
 
 // makeRoom places the n cards of a strip as it makes room at slot to for
@@ -263,7 +301,17 @@ func markRect(stack []ui.Rect) (ui.Rect, float32) {
 // card and in flight alike: a flight lands in its card's still, and any
 // difference shows as the corners jumping. Windows 11 rounds a window's
 // corners by 8 pixels; a small still is rounded less, as a small card.
-func stillRadius(h float32) float32 { return max(min(h*0.045, 8), 3) }
+// Windows 10 leaves them square, and so are its stills.
+func stillRadius(h float32) float32 {
+	if !roundWindows {
+		return 0
+	}
+	return max(min(h*0.045, windowRadius), 3)
+}
+
+// windowRadius is how far Windows 11 rounds the corners of a window, in
+// DIPs.
+const windowRadius = 8
 
 // badgeRect places the badge that marks the card of the stage: a small
 // circle over the inner bottom corner of the frame markRect puts round the
@@ -696,11 +744,32 @@ func fitIn(area ui.Rect, aspect float64) ui.Rect {
 	return ui.Rect{X: area.X + (area.W-w)/2, Y: area.Y + (area.H-h)/2, W: w, H: h}
 }
 
-// turnedPoint is where the point (x, y) of a w×h card shows once the card is
+// sight is how far, in DIPs, the cards of a display of the given bounds, in
+// pixels, are seen from. macOS sees them from about the display's width
+// away, turned much further than here, so a larger display leans its cards
+// less for their distance from its middle, and as much at its ends. A third
+// of the longer side gives the default tilt the slant measured there.
+func sight(display winapi.Rect, scale float64) float32 {
+	return max(float32(float64(max(display.W(), display.H()))/scale/3), 320)
+}
+
+// lean is how far, in degrees, a card turned deg degrees is slanted along the
+// vertical for it to show as seen by an eye level with the middle of the
+// display, eye DIPs below the card's own middle. macOS sees all the cards of a
+// strip with that one eye, so both edges of a card run toward the middle of
+// the display, down for the cards above it and up for those below. MyGo sees
+// every element from in front of its own origin, which it keeps within the
+// element, so each card would narrow toward its own middle; slanted by this
+// before it turns, it shows the same as seen from there.
+func lean(eye, deg, dist float32) float32 {
+	return float32(math.Atan(float64(eye)*math.Sin(float64(deg)*math.Pi/180)/float64(dist)) * 180 / math.Pi)
+}
+
+// turnedPoint is where the point (x, y) of a card w wide shows once the card is
 // turned deg degrees about its outer edge, as turnedCard has it, the one on the
 // left or, with right, on the right: pulled toward the edge and, as it goes
-// back, toward the card's middle.
-func turnedPoint(x, y, w, h, deg, dist float32, right bool) (float32, float32) {
+// back, toward the height of the eye that sees it, eye from the card's top.
+func turnedPoint(x, y, w, eye, deg, dist float32, right bool) (float32, float32) {
 	sin, cos := math.Sincos(math.Abs(float64(deg)) * math.Pi / 180)
 	u := x
 	if right {
@@ -711,5 +780,34 @@ func turnedPoint(x, y, w, h, deg, dist float32, right bool) (float32, float32) {
 	if right {
 		x = w - x
 	}
-	return x, h/2 + (y-h/2)*k
+	return x, eye + (y-eye)*k
+}
+
+// flatHeight is turnedPoint the other way for heights: how far down the card
+// the point is that shows at (x, y) once it is turned.
+func flatHeight(x, y, w, eye, deg, dist float32, right bool) float32 {
+	if right {
+		x = w - x
+	}
+	k := 1 - min(max(x, 0), w)*float32(math.Tan(math.Abs(float64(deg))*math.Pi/180))/dist
+	return eye + (y-eye)/max(k, 0.1)
+}
+
+// seated is where a window at r of a card turned deg degrees about axis, its
+// outer edge, is for it to show there turned about its own outer edge, as the
+// flight layer turns it: a window behind the front one begins some way along
+// the card, which is that much farther from the eye.
+func seated(r ui.Rect, axis, eye, deg, dist float32, right bool) ui.Rect {
+	in := r.X - axis
+	if right {
+		in = axis - r.X - r.W
+	}
+	sin, cos := math.Sincos(math.Abs(float64(deg)) * math.Pi / 180)
+	k := dist / (dist + in*float32(sin))
+	in *= float32(cos) * k
+	out := ui.Rect{X: axis + in, Y: eye + (r.Y-eye)*k, W: r.W * k, H: r.H * k}
+	if right {
+		out.X = axis - in - out.W
+	}
+	return out
 }

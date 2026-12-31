@@ -92,6 +92,11 @@ const (
 	// least a little there to be seen, and may be as opaque as any other.
 	MinStagedOpacity = 0.1
 	MaxStagedOpacity = 1
+	// A click on the stage's card brings back the stage before within up to
+	// half a minute of the switch: a look at another app takes seconds, and
+	// past that the user is at work there, and has forgotten the click that
+	// brought them.
+	MaxStagedBack = 30
 	// The button over a display's bottom-left corner is a taskbar's
 	// height, and as wide as the user wants; narrower than tall would
 	// crowd its mark.
@@ -203,19 +208,23 @@ type Settings struct {
 	// red dot on the tray icon and on the about pane tells. It is on
 	// unless turned off, settings from before it included.
 	CheckUpdates bool `json:"checkUpdates"`
-	// Companions lists apps whose windows join the stage rather than take
-	// it: tools used for a moment beside the app that opened them, as
-	// TortoiseSVN's commit dialog is beside the file manager it was opened
-	// from. An entry is an executable's name without ".exe", for every
+	// Companions lists the exceptions: apps whose windows Stage Manager
+	// leaves alone, on the desktop whatever is on the stage, as games, or
+	// tools used for a moment beside the app that opened them, as
+	// TortoiseSVN's commit dialog is beside the file manager. An entry is an executable's name without ".exe", for every
 	// copy of it, or its full path, for that one.
 	Companions []string `json:"companions"`
 	// JoinStage has a window that opens join the stage, whichever app it is
 	// of, rather than take it: a stage is then what the user puts together,
-	// and a window goes to another only as they move it. Off, only the
-	// companions join. OwnStage lists the apps whose windows take the stage
-	// all the same; its entries are as the companions'.
+	// and a window goes to another only as they move it. OwnStage lists the
+	// apps whose windows take the stage all the same; its entries are as the
+	// companions', which are on no stage.
 	JoinStage bool     `json:"joinStage"`
 	OwnStage  []string `json:"ownStage"`
+	// ExceptionKey is the shortcut that makes the app in front an exception,
+	// or no longer one, wherever the user is, as "Ctrl+Shift+D"; "" is none.
+	// Settings from before it was one have DefaultExceptionKey.
+	ExceptionKey string `json:"exceptionKey"`
 	// SplitWindows gives every window a card and a stage of its own, rather
 	// than every app: one click on a card brings back that window alone.
 	SplitWindows bool `json:"splitWindows"`
@@ -249,6 +258,12 @@ type Settings struct {
 	AllStages     bool    `json:"allStages"`
 	StagedOpacity float64 `json:"stagedOpacity"`
 	StagedGray    float64 `json:"stagedGray"`
+	// StagedBack is how many seconds after a switch made from a card a click
+	// on that card, now the stage's, brings back the stage before: a quick
+	// look at another app is two clicks on one card, with the pointer left
+	// where it was. 0 turns it off, and the card only shakes, as it does
+	// once the time is up.
+	StagedBack float64 `json:"stagedBack"`
 	// Language of the words shown; Auto follows Windows.
 	Language i18n.Lang `json:"language,omitempty"`
 }
@@ -278,6 +293,10 @@ func NewStageKeyBeside(key, stageKey, stagesKey string) string {
 // AltTab is the one key that is taken from Windows' own switcher, which
 // lists every window, and what StagesKey starts as.
 const AltTab = "Alt+Tab"
+
+// DefaultExceptionKey is the shortcut for exceptions unless the user sets
+// another.
+const DefaultExceptionKey = "Ctrl+Shift+D"
 
 // DefaultTilt turns the cards as far as the macOS strip does.
 const DefaultTilt = 6
@@ -338,8 +357,10 @@ func Default() Settings {
 		MarkPrevious:       true,
 		StagedOpacity:      0.4,
 		StagedGray:         0.6,
+		StagedBack:         10,
 		// TortoiseSVN's and TortoiseGit's dialogs all come from these.
-		Companions: []string{"tortoiseproc", "tortoisegitproc"},
+		Companions:   []string{"tortoiseproc", "tortoisegitproc"},
+		ExceptionKey: DefaultExceptionKey,
 		// File Explorer windows are most often used side by side, as
 		// folders to copy between.
 		KeepTogether: []string{"explorer"},
@@ -436,6 +457,11 @@ func (s Settings) Normalize() Settings {
 		s.StageKey, s.StagesKey = DefaultStageKey, AltTab
 	}
 	s.NewStageKey = NewStageKeyBeside(strings.TrimSpace(s.NewStageKey), s.StageKey, s.StagesKey)
+	// 0 is off, so only what is no number is missing.
+	if math.IsNaN(s.StagedBack) {
+		s.StagedBack = Default().StagedBack
+	}
+	s.StagedBack = math.Round(min(max(s.StagedBack, 0), MaxStagedBack))
 	s.Accent = accent(s.Accent)
 	if !i18n.Known(s.Language) {
 		s.Language = i18n.Auto
@@ -443,6 +469,7 @@ func (s Settings) Normalize() Settings {
 	if s.Quality != Low && s.Quality != Medium && s.Quality != High {
 		s.Quality = Low
 	}
+	s.ExceptionKey = strings.TrimSpace(s.ExceptionKey)
 	s.Companions = normalizeApps(s.Companions)
 	s.OwnStage = normalizeApps(s.OwnStage)
 	s.KeepTogether = normalizeApps(s.KeepTogether)
@@ -508,7 +535,7 @@ func (s Settings) WithCompanion(exe string, on bool) Settings {
 }
 
 // Joins reports whether a window the app of an executable opens joins the
-// stage under JoinStage. The companions do so by a rule of their own. A
+// stage under JoinStage. The companions are on no stage. A
 // window whose executable is unknown joins.
 func (s Settings) Joins(exe string) bool {
 	return s.JoinStage && !s.OnOwnStage(exe) && !s.Companion(exe)

@@ -18,7 +18,10 @@ const dwell = 150 * time.Millisecond
 type drag struct {
 	h    winapi.HWND
 	from winapi.Rect // where it was as the move began
-	home *display    // the display it was on then
+	// normal is where it was before it was maximized or snapped, if it was
+	// as the move began: being dragged restores it to that size.
+	normal winapi.Rect
+	home   *display // the display it was on then
 	// snaps is whether Windows snaps windows dragged to a display's edge.
 	snaps bool
 	// at is the display it is over, since since; over the one whose stage
@@ -36,6 +39,37 @@ func (a *App) startDrag(h winapi.HWND) {
 	}
 	home := a.displayByHandle(winapi.MonitorFromRect(winapi.FrameBounds(h)))
 	a.drag = &drag{h: h, from: winapi.WindowRect(h), home: home, at: home, snaps: winapi.SnapsAtEdges()}
+	a.drag.normal, _ = winapi.NormalRect(h)
+}
+
+// cardHome is where the window goes back to from the card a drag that ended
+// with it at r made of it, and whether it was dragged there at all: one that
+// was resized was not. A maximized or snapped window changes size as well as
+// it is dragged, back to what it was before, and goes back to where it was
+// then, a normal window as after any drag. One that Windows snapped or
+// maximized as it was let go at the display's edge, snapped, was dropped
+// there for that.
+func (g *drag) cardHome(r winapi.Rect, snapped bool) (winapi.Rect, bool) {
+	switch {
+	case r.W() == g.from.W() && r.H() == g.from.H():
+		return g.from, true
+	case snapped || resized(g.from, r):
+		return winapi.Rect{}, false
+	case g.normal.Empty():
+		return g.from, true
+	}
+	return g.normal, true
+}
+
+// resized reports whether a window that went from one rectangle to another
+// of another size was resized by its border: the sides across from the ones
+// held stay where they were. One restored by a drag comes under the pointer,
+// off on every side.
+func resized(from, to winapi.Rect) bool {
+	if from.W() == to.W() && from.H() == to.H() {
+		return false
+	}
+	return (from.Left == to.Left || from.Right == to.Right) && (from.Top == to.Top || from.Bottom == to.Bottom)
 }
 
 // dragOver makes way for a window dragged onto another display, as macOS
@@ -99,7 +133,7 @@ func (a *App) windowMoved(h winapi.HWND) {
 	var spot dropSpot
 	if moved {
 		cur := winapi.Cursor()
-		if d := a.stripUnder(cur); d != nil && a.takesDrag(d, cur) && !winapi.IsArranged(h) {
+		if d := a.stripUnder(cur); d != nil && a.takesDrag(d, cur) && !winapi.IsArranged(h) && !winapi.IsZoomed(h) {
 			into, spot = d, d.strip.dropAt(d.strip.toLocal(cur))
 		}
 		// Where it was let go.
@@ -116,7 +150,7 @@ func (a *App) windowMoved(h winapi.HWND) {
 	if !a.ready || a.park.IsParked(h) {
 		return
 	}
-	a.windows = a.cat.Windows()
+	a.listWindows()
 	w, ok := a.listed(h)
 	if !ok {
 		return
@@ -132,8 +166,12 @@ func (a *App) windowMoved(h winapi.HWND) {
 		a.sendAcross(d, w, stage, spot)
 		return
 	case spot.ok:
-		a.sendToStrip(d, w, g.from, spot)
-		return
+		// One that was resized, or that Windows maximized as it was let go,
+		// stays where it is.
+		if home, ok := g.cardHome(winapi.WindowRect(h), winapi.IsZoomed(h) || winapi.IsArranged(h)); ok {
+			a.sendToStrip(d, w, home, spot)
+			return
+		}
 	}
 	d := a.displayOf(w)
 	if d != g.home {
@@ -202,15 +240,10 @@ func (a *App) stripUnder(p winapi.Point) *display {
 
 // sendToStrip takes a window dragged into a display's strip off the stage,
 // onto the card it was dropped on or into one of its own; the others stay. It
-// goes back to where the drag began, for when it returns.
-func (a *App) sendToStrip(d *display, w catalog.Window, from winapi.Rect, to dropSpot) {
+// goes back to home, where the drag began (drag.cardHome), for when it
+// returns.
+func (a *App) sendToStrip(d *display, w catalog.Window, home winapi.Rect, to dropSpot) {
 	debugf("%q dragged into the strip, %+v", w.Title, to)
-	home := from
-	if r := winapi.WindowRect(w.HWND); r.W() != from.W() || r.H() != from.H() {
-		// It was snapped or maximized there, and is so no more: it goes back
-		// to that part of the display at the size it has.
-		home = winapi.FitInto(winapi.Rect{Left: from.Left, Top: from.Top, Right: from.Left + r.W(), Bottom: from.Top + r.H()}, d.mon.Handle)
-	}
 	var homes map[winapi.HWND]winapi.Rect
 	if a.settings.HideInactive {
 		homes = map[winapi.HWND]winapi.Rect{w.HWND: home}
