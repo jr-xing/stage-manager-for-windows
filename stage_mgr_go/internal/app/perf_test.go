@@ -265,24 +265,24 @@ func perfOverview() (*overview, func()) {
 	a, d := perfApp(7) // 1+2+3+1+2+3+1 = 13 windows
 	o := &overview{a: a, d: d, rect: d.mon.Work, scale: 1, phase: ovOpening, spreadFrom: 0, spreadTo: 1}
 	var ws []catalog.Window
-	var items []overviewItem
+	o.area = ui.Rect{X: overviewMargin, Y: overviewMargin, W: 2560 - 2*overviewMargin, H: 1392 - 2*overviewMargin}
 	for _, s := range d.sets {
 		for _, w := range s.windows {
 			if len(ws) == 12 {
 				break
 			}
-			items = append(items, overviewItem{w: float32(w.Frame.W()), h: float32(w.Frame.H()), cx: float32(len(ws) * 37 % 300), cy: float32(len(ws) * 140)})
 			ws = append(ws, w)
 		}
 	}
-	slots := layoutOverview(ui.Rect{X: overviewMargin, Y: overviewMargin, W: 2560 - 2*overviewMargin, H: 1392 - overviewMargin - overviewBottom},
-		items, overviewGapX, overviewGapY)
+	for _, w := range ws {
+		o.tiles = append(o.tiles, ovTile{w: w, size: overviewItem{w: float32(w.Frame.W()), h: float32(w.Frame.H())}})
+	}
+	o.plan(0)
 	for i, w := range ws {
-		t := ovTile{w: w, name: w.App, icon: a.media.icons[w.App], still: a.media.stills[w.HWND].card}
-		t.slot = o.screen(slots[i])
+		t := &o.tiles[i]
+		t.name, t.icon, t.still = w.App, a.media.icons[w.App], a.media.stills[w.HWND].card
 		t.origin = pose{x: 20, y: float64(60 + i*100), w: 180, h: 110}
 		t.from, t.to, t.fromOp, t.toOp, t.fromSh, t.toSh = t.origin, t.slot, 1, 1, cardShade(110), overviewShade
-		o.tiles = append(o.tiles, t)
 	}
 	start := append([]ovTile(nil), o.tiles...)
 	reset := func() {

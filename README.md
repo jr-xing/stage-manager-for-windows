@@ -37,7 +37,7 @@ Download the installer from [Releases](https://github.com/jr-xing/stage-manager-
 
 ## Getting started
 
-Once it's running, click a card at the edge of the screen to switch apps. Drag a card onto the desktop to keep two apps on stage together, or hold it over another card for a moment and let go to group the two. Drag files onto a card and wait a moment: its app comes on stage, ready for you to drop them. Press Win+Tab to see every window.
+Once it's running, click a card at the edge of the screen to switch apps. Drag a card onto the desktop to keep two apps on stage together, or hold it over another card for a moment and let go to group the two. Drag files onto a card and wait a moment: its app comes on stage, ready for you to drop them. Press Win+Tab to see every window, arranged by stage; drag a window onto another stage to move it there, or onto an empty spot to give it a new one.
 
 You can also:
 

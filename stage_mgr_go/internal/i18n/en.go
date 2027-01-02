@@ -164,6 +164,7 @@ var en = Strings{
 	JoinStage:        "Add to current stage",
 	SplitSet:         "Ungroup",
 	CloseWindow:      "Close window",
+	OwnStageHere:     "New stage",
 	CloseWindows:     "Close all windows",
 	StageList:        "List the stage's windows atop the strip",
 	StageListDesc:    "When the stage has more than one window, small live thumbnails of them are listed top to bottom at the top of the strip, the active one highlighted. Click one to bring it to the front, or hover to move it to a new stage or close it. Ctrl+click selects several to act on together. Drag one down the strip to put it on a card, or between cards to give it its own.",

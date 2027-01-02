@@ -24,14 +24,9 @@ const (
 	// proportion to the window so that it reads on any size of it.
 	overviewCloseSize = 40
 	overviewCloseMax  = 76
-	// The windows spread over the work area this far in from its edges,
-	// further at the bottom, for the icons and titles under the last row,
-	// and this far apart, in DIPs. The gap between rows has room for the
-	// icons and, under the pointer, a window's title.
-	overviewMargin = 44
-	overviewBottom = 72
-	overviewGapX   = 36
-	overviewGapY   = 60
+	// The windows spread over the work area this far in from its edges, in
+	// DIPs; how far apart they are is up to layoutStages.
+	overviewMargin = 36
 	// How long the overview waits for frames it does not get before it
 	// carries on: the windows it parked must not stay away.
 	overviewTimeout = 1500 * time.Millisecond
@@ -49,6 +44,8 @@ var (
 	// translucent, so that it does not draw the eye from the windows.
 	closeRed  = style.RGB(216, 42, 32)
 	closeRest = style.RGBA(28, 28, 30, 0.55)
+	// titleRest is behind a window's title, and darkens under the pointer.
+	titleRest = style.RGBA(18, 18, 22, 0.4)
 )
 
 // accent is the color the overview's buttons take under the pointer: the
@@ -70,6 +67,8 @@ func (a *App) accent() (c style.Color, outlined bool) {
 //
 //	hidden → shooting → showing → holding → opening → open → closing → landing → landed → hidden
 //
+// Open, or nearly, it may be sorting, which ends with it open again: a window
+// was dropped on another stage, and they all go to their new places.
 // Until it opens (shooting, showing, holding) no window has left the
 // desktop or the strip, and it ends by simply hiding (overview.abort).
 // Once open, it closes the way it came, even when cut short: from opening
@@ -85,6 +84,7 @@ const (
 	ovHolding                // that frame is drawn: once surely on the screen, the real windows may go
 	ovOpening                // the windows it covers are parked; it flies out of the stage and the cards
 	ovOpen                   // spread out, waiting for the user
+	ovSorting                // a window was dropped on another stage: they make room
 	ovClosing                // flying home, or into the cards
 	ovLanding                // arrived: the real windows are due back (overview.land)
 	ovLanded                 // they are back, and the cards show; it hides a moment later
@@ -96,15 +96,16 @@ var overviewNext = [...][]overviewPhase{
 	ovShooting: {ovShowing, ovHidden},
 	ovShowing:  {ovHolding, ovHidden},
 	ovHolding:  {ovOpening, ovHidden},
-	ovOpening:  {ovOpen, ovClosing},
-	ovOpen:     {ovClosing},
+	ovOpening:  {ovOpen, ovClosing, ovSorting},
+	ovOpen:     {ovClosing, ovSorting},
+	ovSorting:  {ovOpen, ovClosing},
 	ovClosing:  {ovLanding, ovOpening}, // called back mid-way (turn)
 	ovLanding:  {ovLanded},
 	ovLanded:   {ovHidden},
 }
 
 func (p overviewPhase) String() string {
-	return [...]string{"hidden", "shooting", "showing", "holding", "opening", "open", "closing", "landing", "landed"}[p]
+	return [...]string{"hidden", "shooting", "showing", "holding", "opening", "open", "sorting", "closing", "landing", "landed"}[p]
 }
 
 // leadsTo reports whether an overview in phase p may move on to q.
@@ -120,10 +121,10 @@ func (p overviewPhase) opened() bool { return p >= ovOpening }
 func (p overviewPhase) closing() bool { return p >= ovClosing }
 
 // moving reports whether its windows are on the move.
-func (p overviewPhase) moving() bool { return p == ovOpening || p == ovClosing }
+func (p overviewPhase) moving() bool { return p == ovOpening || p == ovSorting || p == ovClosing }
 
 // live reports whether it takes the pointer and the keyboard.
-func (p overviewPhase) live() bool { return p == ovOpening || p == ovOpen }
+func (p overviewPhase) live() bool { return p == ovOpening || p == ovOpen || p == ovSorting }
 
 // to moves o on to phase q, if its course leads there from where it is.
 func (o *overview) to(q overviewPhase) bool {
@@ -150,8 +151,9 @@ type ovTile struct {
 	originOp float32
 	originSh shade
 	parks    bool
-	border   float64 // how thick the line around its real window is, in pixels
-	slot     pose    // where it shows spread out
+	border   float64      // how thick the line around its real window is, in pixels
+	slot     pose         // where it shows spread out
+	size     overviewItem // of the window on the desktop, in DIPs
 	// The move it is on.
 	from, to     pose
 	vel          pose // how fast it went at from, a second
@@ -195,9 +197,17 @@ type overview struct {
 	rect   winapi.Rect
 	scale  float64
 	tiles  []ovTile // front first; drawn the other way round
-	phase  overviewPhase
-	start  time.Time // when the move began: its first frame, zero until drawn
-	turned bool      // it closes from mid-way through opening, at the speed it had
+	// area is what the windows spread over, and rule the line between those
+	// of the stages and those of none, in DIPs of the window (ovstages.go).
+	area   ui.Rect
+	rule   ui.Rect
+	stages []ovStage
+	carry  *ovCarry // the window the user drags, or nil
+	// dragged tells that the press under way became a drag: it is no click.
+	dragged bool
+	phase   overviewPhase
+	start   time.Time // when the move began: its first frame, zero until drawn
+	turned  bool      // it closes from mid-way through opening, at the speed it had
 	// spread is how far it is out, from 0 as it opens to 1 spread out: how
 	// dark the desktop is and how much the icons show.
 	spreadFrom, spreadTo float32
@@ -473,7 +483,7 @@ func (a *App) openOverviewOn(d *display, all []catalog.Window) {
 	}
 	a.take(holdOverview, nil)
 	o.gen++
-	o.d, o.groups, o.tiles = d, groups, nil
+	o.d, o.groups, o.tiles, o.stages, o.carry = d, groups, nil, nil, nil
 	// The windows on the desktop fly out from where they are: they get
 	// fresh stills, at the size they show.
 	// The others' may have to be unpacked.
@@ -548,7 +558,6 @@ func (o *overview) begin(ws []catalog.Window) {
 	}
 	cards := a.flights.cardPoses(d, ws, true)
 	k := float32(o.scale)
-	items := make([]overviewItem, len(ws))
 	o.tiles = make([]ovTile, len(ws))
 	for i, w := range ws {
 		t := ovTile{w: w, ov: o, name: a.cat.Name(w), icon: a.media.cachedIcon(w), originOp: 1, border: float64(winapi.FrameBorder(w.HWND)), free: a.leftAlone(w)}
@@ -575,20 +584,19 @@ func (o *overview) begin(ws []catalog.Window) {
 			t.originOp = 0
 		}
 		home := a.home(w)
-		x, y, pw, ph := o.local(t.origin)
-		items[i] = overviewItem{w: float32(home.W()) / k, h: float32(home.H()) / k, cx: x + pw/2, cy: y + ph/2}
+		t.size = overviewItem{w: float32(home.W()) / k, h: float32(home.H()) / k}
 		o.tiles[i] = t
 	}
 	work := mon.Work
-	slots := layoutOverview(ui.Rect{
+	o.area = ui.Rect{
 		X: float32(work.Left-o.rect.Left)/k + overviewMargin,
 		Y: float32(work.Top-o.rect.Top)/k + overviewMargin,
 		W: float32(work.W())/k - 2*overviewMargin,
-		H: float32(work.H())/k - overviewMargin - overviewBottom,
-	}, items, overviewGapX, overviewGapY)
+		H: float32(work.H())/k - 2*overviewMargin,
+	}
+	o.plan(0)
 	for i := range o.tiles {
 		t := &o.tiles[i]
-		t.slot = o.screen(slots[i])
 		if t.w.Iconic {
 			t.origin = faded(t.slot)
 		}
@@ -691,6 +699,15 @@ func (o *overview) halt(now time.Time) (start time.Time) {
 		vel := g.velocity(t.from, t.vel, t.to)
 		t.from, t.fromOp, t.fromSh = t.at(g, e)
 		t.vel = vel
+		if c := o.carried(t); c != nil {
+			// From where the user let go of it.
+			t.from, t.vel = c.at, pose{}
+		}
+	}
+	o.carry = nil
+	for i := range o.stages {
+		s := &o.stages[i]
+		s.from, s.fromOp = s.at(float32(e))
 	}
 	o.spreadFrom = o.spread(e)
 	if o.phase.moving() && !o.start.IsZero() {
@@ -724,15 +741,11 @@ func (o *overview) turn() {
 	start := o.halt(time.Now())
 	o.to(ovOpening)
 	o.spreadTo, o.badges = 1, nil
-	for i := range o.tiles {
-		t := &o.tiles[i]
-		if t.closing {
-			// Its window closed: it stays out of sight.
-			t.to, t.toOp, t.toSh = coast(t.from, t.vel, overviewTime), 0, t.fromSh
-			continue
-		}
-		t.to, t.toOp, t.toSh = t.slot, 1, overviewShade
+	for i := range o.stages {
+		s := &o.stages[i]
+		s.staged = o.d.model.OnStage(s.app)
 	}
+	o.spreadOut()
 	o.setOff(start)
 }
 
@@ -797,6 +810,17 @@ func (o *overview) close(pick *ovTile) {
 		t.home = t.free || !a.settings.HideInactive || d.model.OnStage(t.w.App)
 		if !t.home {
 			into = append(into, t.w)
+		}
+	}
+	if t := o.tileOf(o.focus); t != nil && !t.home {
+		// The window the user was in went to another stage meanwhile: the
+		// front one of this stage takes the keyboard.
+		o.focus = 0
+		for _, t := range o.tiles {
+			if t.home && !t.free {
+				o.focus = t.w.HWND
+				break
+			}
 		}
 	}
 	if len(into) > 0 && d.strip != nil {
@@ -991,7 +1015,12 @@ func (o *overview) view() {
 	c.Root().Style(style.Background(style.Transparent))
 	ui.Shortcut(0, ui.KeyEscape, func() {
 		if o.phase.live() {
-			post(func() { o.a.closeOverviews(nil) })
+			post(func() {
+				// It calls off a drag first.
+				if !o.calledOff() {
+					o.a.closeOverviews(nil)
+				}
+			})
 		}
 	})
 	size := c.Size()
@@ -1045,14 +1074,10 @@ func (o *overview) draw(w, h float32) {
 		}
 		if now.Sub(o.start) < overviewTime {
 			v.redraw()
-		} else if o.phase == ovOpening {
-			o.frames.report(fmt.Sprintf("overview %s opens, %d windows", o.d.mon.Device, len(o.tiles)))
+		} else if o.phase != ovClosing {
+			o.frames.report(fmt.Sprintf("overview %s, %v, %d windows", o.d.mon.Device, o.phase, len(o.tiles)))
 			o.to(ovOpen)
-			for i := range o.tiles {
-				t := &o.tiles[i]
-				t.from, t.vel, t.fromOp, t.fromSh = t.to, pose{}, t.toOp, t.toSh
-			}
-			o.spreadFrom = o.spreadTo
+			o.arrive()
 		} else {
 			o.frames.report(fmt.Sprintf("overview %s closes, %d windows", o.d.mon.Device, len(o.tiles)))
 			o.to(ovLanding)
@@ -1069,8 +1094,14 @@ func (o *overview) draw(w, h float32) {
 			post(func() { o.a.closeOverviews(nil) })
 		}
 	}
+	var to ovDrop
+	if c := o.carry; c != nil && !c.put {
+		to = o.dropAt(v.at)
+	}
+	o.drawStages(float32(e), spread, to)
 	// Front first, drawn the other way round; the window picked flies
-	// home above the others.
+	// home above the others, and so does the one dragged. Once they rest,
+	// side by side, so is the one under the pointer, for its title.
 	picked := -1
 	for i := len(o.tiles) - 1; i >= 0; i-- {
 		// Still so if the overview is called back meanwhile (turn).
@@ -1078,10 +1109,14 @@ func (o *overview) draw(w, h float32) {
 			picked = i
 			continue
 		}
-		o.drawTile(&o.tiles[i], g, spread, live)
+		if o.carried(&o.tiles[i]) != nil || picked < 0 && o.carry == nil && o.phase == ovOpen && v.hovered(ovPart{o.tiles[i].w.HWND, ""}) {
+			picked = i
+			continue
+		}
+		o.drawTile(&o.tiles[i], g, spread, live, false)
 	}
 	if picked >= 0 {
-		o.drawTile(&o.tiles[picked], g, spread, live)
+		o.drawTile(&o.tiles[picked], g, spread, live, to.ok && to.into == "")
 	}
 	if o.phase.closing() {
 		// The cards' icons come in over the second half, to be in place as
@@ -1095,14 +1130,22 @@ func (o *overview) draw(w, h float32) {
 }
 
 // drawTile draws a window of the overview as far as g is through its move,
-// spread out as far as spread says; live, it takes the pointer.
-func (o *overview) drawTile(t *ovTile, g glide, spread float32, live bool) {
+// spread out as far as spread says; live, it takes the pointer. Dragged, it
+// shows under the pointer, and apart, as the stage of its own it would have.
+func (o *overview) drawTile(t *ovTile, g glide, spread float32, live, apart bool) {
 	v := o.v
 	part := func(p string) ovPart { return ovPart{t.w.HWND, p} }
 	key := part("")
 	at, op, sh := t.at(g, g.eased(!o.turned))
 	x, y, w, h := o.local(at)
 	live = live && !t.closing
+	carry := o.carried(t)
+	if carry != nil {
+		x, y, w, h = o.carriedTo(carry, w, h)
+		at = o.screen(ui.Rect{X: x, Y: y, W: w, H: h})
+	} else if live {
+		v.jump(part("carry"), 1)
+	}
 	// Its close button is the window's too.
 	hovered := live && (v.hovered(key) || v.hovered(part("close")))
 	ring, lift := float32(0), float32(1)
@@ -1119,11 +1162,19 @@ func (o *overview) drawTile(t *ovTile, g glide, spread float32, live bool) {
 		// It takes the pointer where it shows, grown about its middle.
 		tg := v.target(key, grown(ui.Rect{X: x, Y: y, W: w, H: h}, lift, x+w/2, y+h/2))
 		tg.cursor = style.CursorPointer
+		tg.press = func() { o.dragged = false }
 		tg.click = func(ui.Modifiers) {
-			post(func() { o.a.closeOverviews(t) })
+			if !o.dragged {
+				post(func() { o.a.closeOverviews(t) })
+			}
+		}
+		if o.movable(t) {
+			hwnd := t.w.HWND
+			tg.drag = func(_, _ float32) { o.drag(hwnd) }
+			tg.release = func(canceled bool) { o.release(hwnd, canceled) }
 		}
 	}
-	closer := v.to(part("closer"), b2f(hovered), fadeQuick)
+	closer := v.to(part("closer"), b2f(hovered && carry == nil), fadeQuick)
 	// Cards turn about their outer edge: a negative tilt is a card of a
 	// strip on the right, turned about its right edge.
 	originX := float32(0)
@@ -1142,7 +1193,13 @@ func (o *overview) drawTile(t *ovTile, g glide, spread float32, live bool) {
 	eye := float32((o.d.eye() - at.y - at.h/2) / o.scale)
 	dist := sight(o.d.mon.Monitor, o.scale)
 	turned := style.Of(style.Origin(originX, 0.5), style.Skew(0, lean(eye, at.tilt, dist)), style.RotateY(at.tilt), style.Perspective(dist), style.Opacity(op))
+	own := v.to(part("own"), b2f(apart), fadeQuick)
 	ui.Box().Style(pos(x, y, w, h), style.Scale(lift)).Children(func() {
+		if own > 0.01 {
+			// The panel of the stage it would have.
+			ui.Box().Style(pos(-ovPad, -ovPad, w+2*ovPad, h+ovPad+ovCaption), style.Radius(panelRadius), style.Background(hereFill),
+				style.BorderWidth(markWidth), style.BorderColor(ringColor), style.BorderStyle(style.Dashed), style.Opacity(own))
+		}
 		if t.still != nil {
 			drawStill(t.still, ui.Rect{W: w, H: h}, radius, sh, edge, !over, turned)
 		} else {
@@ -1165,15 +1222,28 @@ func (o *overview) drawTile(t *ovTile, g glide, spread float32, live bool) {
 		if t.icon != nil && t.still != nil {
 			ui.Image(t.icon).Style(pos((w-iconSize)/2, h-iconSize*0.6, iconSize, iconSize), style.Opacity(spread*op))
 		}
-		if ring > 0.01 {
+		// Its title always shows, as wide as the window; under the pointer
+		// it has room for more.
+		if spread*op > 0.01 {
 			title := t.w.Title
 			if title == "" {
 				title = t.name
 			}
-			ui.Row().Style(pos(-80, h+iconSize*0.4+6, w+160, 26), style.Align(style.Center), style.Justify(style.Center),
-				style.Opacity(ring*spread)).Children(func() {
+			if apart {
+				title = o.a.tr().OwnStageHere
+			}
+			// As wide as its place is, even in flight, so that it is not cut
+			// short and grows with the window.
+			wide := float32(t.slot.w/o.scale) + ovGapX - 8 + (160-ovGapX+8)*ring
+			below := h + iconSize*0.4 + 3
+			if carry != nil {
+				// Dragged to the bottom of the screen, it still tells.
+				below = min(below, float32(float64(o.rect.H())/o.scale)-y-30)
+			}
+			ui.Row().Style(pos((w-wide)/2, below, wide, 26), style.Align(style.Center), style.Justify(style.Center),
+				style.Opacity(spread*op)).Children(func() {
 				ui.Text(title).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(white), style.MaxLines(1),
-					style.MaxWidth(w+160), style.Background(pillColor), style.Padding(4, 10), style.Radius(12))
+					style.MaxWidth(wide), style.Background(titleRest.Mix(nameTagColor, ring)), style.Padding(4, 10), style.Radius(12))
 			})
 		}
 	})

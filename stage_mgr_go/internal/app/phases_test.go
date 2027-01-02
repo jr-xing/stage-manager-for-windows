@@ -79,6 +79,9 @@ func TestOverviewCourse(t *testing.T) {
 		{ovShooting, ovShowing, ovHolding, ovOpening, ovClosing, ovLanding, ovLanded, ovHidden},
 		// Called back as it was closing, and closed again.
 		{ovShooting, ovShowing, ovHolding, ovOpening, ovOpen, ovClosing, ovOpening, ovClosing, ovLanding, ovLanded, ovHidden},
+		// Windows dropped on other stages, one of them as it still opened.
+		{ovShooting, ovShowing, ovHolding, ovOpening, ovSorting, ovOpen, ovSorting, ovOpen, ovClosing, ovLanding, ovLanded, ovHidden},
+		{ovShooting, ovShowing, ovHolding, ovOpening, ovOpen, ovSorting, ovClosing, ovLanding, ovLanded, ovHidden},
 		// Gone before any window left: it only hides.
 		{ovShooting, ovHidden},
 		{ovShooting, ovShowing, ovHidden},
@@ -109,6 +112,8 @@ func TestOverviewRefusesWhatItsCourseDoesNot(t *testing.T) {
 		{ovLanding, ovOpening, "landing, the real windows are due back: it opens anew after"},
 		{ovLanded, ovOpening, "the real windows are back: it opens anew after"},
 		{ovOpen, ovOpening, "it opens once"},
+		{ovHolding, ovSorting, "no window goes anywhere before it opened"},
+		{ovClosing, ovSorting, "on its way back, there is nothing to drop"},
 	} {
 		o := &overview{phase: c.from}
 		if o.to(c.to) || o.phase != c.from {
@@ -119,7 +124,7 @@ func TestOverviewRefusesWhatItsCourseDoesNot(t *testing.T) {
 
 func TestOverviewPhaseQuestions(t *testing.T) {
 	for p := ovHidden; p <= ovLanded; p++ {
-		live := p == ovOpening || p == ovOpen
+		live := p == ovOpening || p == ovOpen || p == ovSorting
 		if p.live() != live {
 			t.Errorf("%v: live %v", p, p.live())
 		}

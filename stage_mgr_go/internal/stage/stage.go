@@ -422,6 +422,57 @@ func (d *Display) Gather(apps []string, into string) {
 	d.claimNames()
 }
 
+// Join moves app, alone of its set, into the set of app into, on the stage or
+// in the strip, as when its window is dropped there in the overview. The set
+// it leaves keeps its name, and so does the one it joins; only an app that is
+// all there is of its set brings its name to one that has none. When it was
+// all there was on the stage, the set it joins comes on the stage with it,
+// rather than leave the user with nothing. It reports whether app moved.
+func (d *Display) Join(app, into string, now time.Time) bool {
+	if !d.Has(app) || !d.Has(into) || slices.Contains(d.SetOf(into), app) {
+		return false
+	}
+	alone := len(d.SetOf(app)) == 1
+	if !alone || d.Name(into) != "" {
+		d.Unname(app)
+	}
+	switch {
+	case d.OnStage(into):
+		d.Switch(append(d.Stage(), app), now)
+	case d.OnStage(app) && alone:
+		d.Switch(append(d.SetOf(into), app), now)
+	default:
+		d.offStage(app, now)
+		d.Gather([]string{app}, into)
+	}
+	return true
+}
+
+// Alone gives app, one of several in its set, a set of its own, right above
+// that of the app below, or at the end of the strip for "". The set it leaves
+// keeps its name. It reports whether app moved.
+func (d *Display) Alone(app, below string, now time.Time) bool {
+	if len(d.SetOf(app)) < 2 {
+		return false
+	}
+	d.Unname(app)
+	d.offStage(app, now)
+	if d.OnStage(below) && !d.keep {
+		// The stage comes before the strip, which does not hold it.
+		d.Insert([]string{app}, 0)
+	} else {
+		d.Place([]string{app}, below)
+	}
+	return true
+}
+
+// offStage takes app off the stage, if it is there, into a set of its own.
+func (d *Display) offStage(app string, now time.Time) {
+	if d.OnStage(app) {
+		d.Switch(slices.DeleteFunc(d.Stage(), func(a string) bool { return a == app }), now)
+	}
+}
+
 // Prune takes the apps that no longer show a window off the stage, once
 // the stage has settled. It returns the apps it took off.
 func (d *Display) Prune(visible func(app string) bool, now time.Time) []string {

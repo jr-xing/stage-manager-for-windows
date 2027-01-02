@@ -265,6 +265,9 @@ type Strings struct {
 	// The strip.
 	EmptyStrip, EmptyStripHint                                string
 	PickStage, JoinStage, SplitSet, CloseWindow, CloseWindows string
+	// OwnStageHere is under a window dragged in the overview where, let go,
+	// it gets a stage of its own.
+	OwnStageHere string
 	// StageList names the list of the stage's windows at the top of the
 	// strip, which StageListDesc explains. StageListMore counts the
 	// windows it has no room for, and BringToFront and SendToStrip are its

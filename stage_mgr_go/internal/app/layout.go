@@ -1,9 +1,7 @@
 package app
 
 import (
-	"cmp"
 	"math"
-	"slices"
 
 	"github.com/e1roy/stage_manager_for_windows/internal/winapi"
 	"github.com/egoist/mygo/ui"
@@ -496,101 +494,227 @@ func rectDist(r ui.Rect, x, y float32) float32 {
 	return float32(math.Hypot(float64(dx), float64(dy)))
 }
 
-// overviewItem is a window the overview spreads out: its size, and where
-// its middle is as the overview opens, in DIPs.
-type overviewItem struct{ w, h, cx, cy float32 }
+// The overview (overview.go) shows the windows by stage: those that go on
+// the stage together side by side in a block, the blocks in the order of the
+// strip, and the windows of no stage below them all, a little smaller.
+// Distances are in DIPs.
+const (
+	// Under each window: its icon, which sticks out of its bottom edge, and
+	// its title.
+	ovCaption = 50
+	// Between the windows of a stage, and from them to the edge of its panel.
+	ovGapX      = 24
+	ovGapY      = 6
+	ovPad       = 16
+	ovPadBottom = 4
+	// Between the stages, with room for a name on the edge of a panel.
+	ovStageGap = 24
+	// Between the stages and the windows of none, a line in the middle.
+	ovRestGap   = 36
+	ovRestScale = 0.7
+	// ovDepth is how many rows a stage's windows may take, at most.
+	ovDepth = 4
+	// ovDeeper is how much larger one more row has to show the windows.
+	ovDeeper = 1.2
+)
 
-// layoutOverview spreads windows out in rows across area, gx apart side by
-// side and gy between rows, as Mission Control does. The rows take them top
-// to bottom, and each row left to right, by where they are as it opens, so
-// that each moves little. Every window gets the height of the tallest row
-// that lets them all fit, as Task View gives them, though none shows larger
-// than it is; the rows, and the block of them, are centered. Of the ways to
-// deal the windows into rows, the one that shows the most of them wins. It
-// returns where each goes, in the order given.
-func layoutOverview(area ui.Rect, items []overviewItem, gx, gy float32) []ui.Rect {
-	out := make([]ui.Rect, len(items))
-	if len(items) == 0 || area.W <= 0 || area.H <= 0 {
-		return out
+// overviewItem is the size of a window the overview spreads out, in DIPs.
+type overviewItem struct{ w, h float32 }
+
+// stagesLayout is where the overview shows the windows.
+type stagesLayout struct {
+	slots  [][]ui.Rect // the windows of each stage
+	panels []ui.Rect   // what each stage takes, captions and all
+	// shelves is the row of stages each is in, across the whole area.
+	shelves []ui.Rect
+	rest    []ui.Rect // the windows of no stage
+	rule    ui.Rect   // the line between them and the stages, empty for none
+}
+
+// layoutStages spreads windows over area by stage, in the order given, which
+// it never changes: a window is found where it was the last time. The stages
+// fill rows as words fill lines, and so do the windows of none, below. Every
+// window gets the height of the tallest row that lets them all fit, though
+// none shows larger than it is. Stages of many windows may stack them in
+// several rows, where that shows them all clearly larger.
+func layoutStages(area ui.Rect, stages [][]overviewItem, rest []overviewItem) stagesLayout {
+	top := float32(1)
+	for _, s := range stages {
+		for _, it := range s {
+			top = max(top, it.h)
+		}
 	}
-	aspect := func(i int) float32 { return max(items[i].w, 1) / max(items[i].h, 1) }
-	shownH := func(i int, h float32) float32 { return min(h, max(items[i].h, 1)) }
-	byY := make([]int, len(items))
-	for i := range byY {
-		byY[i] = i
+	for _, it := range rest {
+		top = max(top, it.h/ovRestScale)
 	}
-	slices.SortStableFunc(byY, func(x, y int) int { return cmp.Compare(items[x].cy, items[y].cy) })
-	var rows [][]int
-	var height float32
-	best := float32(-1)
-	for n := 1; n <= len(items); n++ {
-		split := splitRows(byY, n, items)
-		h := (area.H - gy*float32(n-1)) / float32(n)
-		for _, row := range split {
-			sum := float32(0)
-			for _, i := range row {
-				sum += aspect(i)
+	best, depth := float32(0), 1
+	for d := 1; d <= ovDepth; d++ {
+		lo, hi := float32(0), top
+		if _, ok := placeStages(area, area.W, stages, rest, top, d); ok {
+			lo = top
+		} else {
+			for range 20 {
+				mid := (lo + hi) / 2
+				if _, ok := placeStages(area, area.W, stages, rest, mid, d); ok {
+					lo = mid
+				} else {
+					hi = mid
+				}
 			}
-			h = min(h, (area.W-gx*float32(len(row)-1))/sum)
 		}
-		if h <= 0 {
-			continue
-		}
-		shown := float32(0)
-		for _, i := range byY {
-			th := shownH(i, h)
-			shown += th * th * aspect(i)
-		}
-		// On a tie, as when every window shows at its own size, the fewer rows.
-		if shown > best*1.0001 {
-			best, rows, height = shown, split, h
+		// More rows have to be well worth it: the windows would otherwise
+		// change about between side by side and stacked as a few come and go.
+		if lo > best*ovDeeper {
+			best, depth = lo, d
 		}
 	}
-	if rows == nil {
-		return out
-	}
-	bands := make([]float32, len(rows))
-	total := gy * float32(len(rows)-1)
-	for r, row := range rows {
-		for _, i := range row {
-			bands[r] = max(bands[r], shownH(i, height))
+	// With more windows than there is room for, they show tiny, past the edge.
+	best = max(best, 8)
+	out, _ := placeStages(area, area.W, stages, rest, best, depth)
+	// As many rows, but evenly filled, rather than one left over in the last.
+	rows := out.rows()
+	lo, hi := float32(0), area.W
+	for range 12 {
+		mid := (lo + hi) / 2
+		if l, ok := placeStages(area, mid, stages, rest, best, depth); ok && l.rows() == rows {
+			out, hi = l, mid
+		} else {
+			lo = mid
 		}
-		total += bands[r]
-	}
-	y := area.Y + (area.H-total)/2
-	for r, row := range rows {
-		w := gx * float32(len(row)-1)
-		for _, i := range row {
-			w += shownH(i, height) * aspect(i)
-		}
-		x := area.X + (area.W-w)/2
-		for _, i := range row {
-			th := shownH(i, height)
-			tw := th * aspect(i)
-			out[i] = ui.Rect{X: x, Y: y + (bands[r]-th)/2, W: tw, H: th}
-			x += tw + gx
-		}
-		y += bands[r] + gy
 	}
 	return out
 }
 
-// splitRows deals windows, given top first, into n rows as evenly as can
-// be, the upper rows taking one more where they do not divide evenly, and
-// orders each row left to right.
-func splitRows(byY []int, n int, items []overviewItem) [][]int {
-	rows := make([][]int, n)
-	at := 0
-	for r := range rows {
-		k := len(byY) / n
-		if r < len(byY)%n {
-			k++
+// rows is how many rows the stages take.
+func (l stagesLayout) rows() int {
+	n := 0
+	for i, s := range l.shelves {
+		if i == 0 || s.Y != l.shelves[i-1].Y {
+			n++
 		}
-		rows[r] = slices.Clone(byY[at : at+k])
-		slices.SortStableFunc(rows[r], func(x, y int) int { return cmp.Compare(items[x].cx, items[y].cx) })
-		at += k
 	}
-	return rows
+	return n
+}
+
+// placeStages places the windows at most h tall, those of a stage in up to
+// depth rows and the rows of stages up to width wide, centered in area, and
+// reports whether they all fit.
+func placeStages(area ui.Rect, width float32, stages [][]overviewItem, rest []overviewItem, h float32, depth int) (stagesLayout, bool) {
+	size := func(it overviewItem, h float32) (w, th float32) {
+		th = min(h, max(it.h, 1))
+		return th * max(it.w, 1) / max(it.h, 1), th
+	}
+	l := stagesLayout{slots: make([][]ui.Rect, len(stages)), panels: make([]ui.Rect, len(stages)), shelves: make([]ui.Rect, len(stages))}
+	ok := true
+	// Each stage by itself, at the origin.
+	for i, s := range stages {
+		slots := make([]ui.Rect, len(s))
+		var rows [][2]int
+		n, at := min(depth, len(s)), 0
+		for r := range n {
+			k := len(s) / n
+			if r < len(s)%n {
+				k++
+			}
+			rows = append(rows, [2]int{at, at + k})
+			at += k
+		}
+		widths := make([]float32, n)
+		wide, y := float32(0), float32(ovPad)
+		for r, row := range rows {
+			x, band := float32(0), float32(0)
+			for j := row[0]; j < row[1]; j++ {
+				w, th := size(s[j], h)
+				slots[j] = ui.Rect{X: x, W: w, H: th}
+				x += w + ovGapX
+				band = max(band, th)
+			}
+			widths[r] = x - ovGapX
+			wide = max(wide, widths[r])
+			for j := row[0]; j < row[1]; j++ {
+				slots[j].Y = y + (band-slots[j].H)/2
+			}
+			y += band + ovCaption + ovGapY
+		}
+		for r, row := range rows {
+			for j := row[0]; j < row[1]; j++ {
+				slots[j].X += ovPad + (wide-widths[r])/2
+			}
+		}
+		l.slots[i] = slots
+		l.panels[i] = ui.Rect{W: wide + 2*ovPad, H: y - ovGapY + ovPadBottom}
+	}
+	// flow fills rows with boxes from y down and returns where they end.
+	flow := func(n int, box func(i int) (w, h float32), width, gapX, gapY, y float32, put func(i int, x float32, row ui.Rect)) float32 {
+		for from := 0; from < n; {
+			sum, tall, to := float32(0), float32(0), from
+			for to < n {
+				w, th := box(to)
+				if to > from && sum+gapX+w > width {
+					break
+				}
+				if to > from {
+					sum += gapX
+				}
+				sum, tall = sum+w, max(tall, th)
+				to++
+			}
+			ok = ok && sum <= width
+			x := area.X + (area.W-sum)/2
+			for i := from; i < to; i++ {
+				w, _ := box(i)
+				put(i, x, ui.Rect{X: area.X, Y: y, W: area.W, H: tall})
+				x += w + gapX
+			}
+			y += tall + gapY
+			from = to
+		}
+		if n > 0 {
+			y -= gapY
+		}
+		return y
+	}
+	y := flow(len(stages), func(i int) (float32, float32) { return l.panels[i].W, l.panels[i].H }, width, ovStageGap, ovStageGap, area.Y,
+		func(i int, x float32, row ui.Rect) {
+			p := &l.panels[i]
+			p.X, p.Y = x, row.Y+(row.H-p.H)/2
+			for j := range l.slots[i] {
+				l.slots[i][j].X += p.X
+				l.slots[i][j].Y += p.Y
+			}
+			l.shelves[i] = row
+		})
+	if len(rest) > 0 {
+		if len(stages) > 0 {
+			l.rule = ui.Rect{X: area.X, Y: y + ovRestGap/2, W: area.W, H: 1}
+			y += ovRestGap
+		}
+		l.rest = make([]ui.Rect, len(rest))
+		y = flow(len(rest), func(i int) (float32, float32) {
+			w, th := size(rest[i], h*ovRestScale)
+			return w, th + ovCaption
+		}, area.W, ovGapX, ovGapY, y, func(i int, x float32, row ui.Rect) {
+			w, th := size(rest[i], h*ovRestScale)
+			l.rest[i] = ui.Rect{X: x, Y: row.Y + (row.H-ovCaption-th)/2, W: w, H: th}
+		})
+	}
+	ok = ok && y <= area.Y+area.H
+	// The whole of it in the middle of the area.
+	down := (area.Y + area.H - y) / 2
+	for i := range stages {
+		l.panels[i].Y += down
+		l.shelves[i].Y += down
+		for j := range l.slots[i] {
+			l.slots[i][j].Y += down
+		}
+	}
+	for i := range l.rest {
+		l.rest[i].Y += down
+	}
+	if l.rule.H > 0 {
+		l.rule.Y += down
+	}
+	return l, ok
 }
 
 // The list of the windows on a display's stage (lineup.go) shows at the top

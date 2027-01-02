@@ -107,50 +107,80 @@ func TestCardsKeepClearOfFooter(t *testing.T) {
 	}
 }
 
-// The overview spreads windows out without overlapping, inside its area,
-// as they are shaped, never larger than they are, and in rows that follow
-// where they were.
-func TestOverviewSpreadsWindows(t *testing.T) {
+// The overview keeps the windows of a stage together in a block of their own,
+// the blocks in the order given and the windows of no stage below them all,
+// with nothing overlapping, leaving the area, out of shape or larger than it is.
+func TestOverviewLaysOutStages(t *testing.T) {
 	area := ui.Rect{X: 40, Y: 40, W: 1800, H: 960}
-	items := []overviewItem{
-		{w: 1600, h: 1000, cx: 960, cy: 540}, // maximized on the stage
-		{w: 1200, h: 800, cx: 100, cy: 200},  // in the strip's top card
-		{w: 600, h: 400, cx: 100, cy: 520},   // a small window, in the middle card
-		{w: 900, h: 1100, cx: 100, cy: 840},  // a tall one, in the bottom card
-		{w: 1400, h: 900, cx: 120, cy: 860},
+	full, tall, small := overviewItem{1600, 1000}, overviewItem{900, 1100}, overviewItem{600, 400}
+	many := slices.Repeat([]overviewItem{full, tall, small}, 5)
+	overlap := func(r, s ui.Rect) bool {
+		return r.X < s.X+s.W-0.01 && s.X < r.X+r.W-0.01 && r.Y < s.Y+s.H-0.01 && s.Y < r.Y+r.H-0.01
 	}
-	rs := layoutOverview(area, items, 36, 60)
-	if len(rs) != len(items) {
-		t.Fatalf("%d places for %d windows", len(rs), len(items))
+	within := func(r, s ui.Rect) bool {
+		return r.X >= s.X-0.1 && r.Y >= s.Y-0.1 && r.X+r.W <= s.X+s.W+0.1 && r.Y+r.H <= s.Y+s.H+0.1
 	}
-	for i, r := range rs {
-		it := items[i]
-		if r.X < area.X-0.01 || r.Y < area.Y-0.01 || r.X+r.W > area.X+area.W+0.01 || r.Y+r.H > area.Y+area.H+0.01 {
-			t.Fatalf("window %d at %+v leaves %+v", i, r, area)
+	for name, c := range map[string]struct {
+		stages [][]overviewItem
+		rest   []overviewItem
+	}{
+		"one":        {stages: [][]overviewItem{{full}}},
+		"a few":      {stages: [][]overviewItem{{full, tall}, {small}, {full, small, tall}, {full}}, rest: []overviewItem{small, full}},
+		"only rest":  {rest: []overviewItem{small, full, tall}},
+		"one of 15":  {stages: [][]overviewItem{many}},
+		"15 stages":  {stages: [][]overviewItem{{full}, {tall}, {small}, {full}, {tall}, {small}, {full}, {tall}, {small}, {full}, {tall}, {small}, {full}, {tall}, {small}}},
+		"45 windows": {stages: [][]overviewItem{many, {full}, many}, rest: many},
+	} {
+		l := layoutStages(area, c.stages, c.rest)
+		check := func(r ui.Rect, it overviewItem, in ui.Rect) {
+			t.Helper()
+			cap := r
+			cap.H += ovCaption
+			if !within(cap, in) {
+				t.Errorf("%s: a window at %+v leaves %+v", name, r, in)
+			}
+			if r.W <= 0 || r.W > it.w+0.01 || math.Abs(float64(r.W/r.H-it.w/it.h)) > 0.01 {
+				t.Errorf("%s: a window of %+v shows at %+v", name, it, r)
+			}
 		}
-		if r.W > it.w+0.01 || r.H > it.h+0.01 {
-			t.Fatalf("window %d of %vx%v shows larger, %vx%v", i, it.w, it.h, r.W, r.H)
+		bottom := area.Y
+		for i, p := range l.panels {
+			if !within(p, area) {
+				t.Errorf("%s: stage %d at %+v leaves %+v", name, i, p, area)
+			}
+			bottom = max(bottom, p.Y+p.H)
+			for j, r := range l.slots[i] {
+				check(r, c.stages[i][j], p)
+				for _, s := range l.slots[i][:j] {
+					if overlap(r, s) {
+						t.Errorf("%s: windows of stage %d overlap", name, i)
+					}
+				}
+			}
+			if i > 0 {
+				q := l.panels[i-1]
+				if overlap(p, q) {
+					t.Errorf("%s: stages %d and %d overlap", name, i-1, i)
+				}
+				if before, now := l.shelves[i-1], l.shelves[i]; now.Y < before.Y || now.Y == before.Y && p.X < q.X {
+					t.Errorf("%s: stage %d comes before %d", name, i, i-1)
+				}
+			}
 		}
-		if d := r.W/r.H - it.w/it.h; d > 0.01 || d < -0.01 {
-			t.Fatalf("window %d of %vx%v shows %vx%v", i, it.w, it.h, r.W, r.H)
-		}
-		for j, s := range rs[:i] {
-			if r.X < s.X+s.W && s.X < r.X+r.W && r.Y < s.Y+s.H && s.Y < r.Y+r.H {
-				t.Fatalf("windows %d %+v and %d %+v overlap", i, r, j, s)
+		for i, r := range l.rest {
+			check(r, c.rest[i], area)
+			if r.Y < bottom {
+				t.Errorf("%s: a window of no stage at %+v is not below the stages, down to %v", name, r, bottom)
 			}
 		}
 	}
-	// The top card's window goes above the bottom card's.
-	if !(rs[1].Y < rs[3].Y) {
-		t.Fatalf("the window from the top %+v is not above the one from the bottom %+v", rs[1], rs[3])
+	// One small window shows at its own size, in the middle across.
+	one := layoutStages(area, [][]overviewItem{{small}}, nil).slots[0][0]
+	if one.W != 600 || one.H != 400 || one.X+one.W/2 != area.X+area.W/2 {
+		t.Errorf("a lone small window shows at %+v", one)
 	}
-	// One small window shows at its own size, in the middle.
-	one := layoutOverview(area, []overviewItem{{w: 600, h: 400}}, 36, 60)[0]
-	if one.W != 600 || one.H != 400 || one.X+one.W/2 != area.X+area.W/2 || one.Y+one.H/2 != area.Y+area.H/2 {
-		t.Fatalf("a lone small window shows at %+v", one)
-	}
-	if got := layoutOverview(area, nil, 36, 60); len(got) != 0 {
-		t.Fatalf("no windows placed at %v", got)
+	if l := layoutStages(area, nil, nil); len(l.panels) != 0 || len(l.rest) != 0 {
+		t.Errorf("no windows placed at %+v", l)
 	}
 }
 

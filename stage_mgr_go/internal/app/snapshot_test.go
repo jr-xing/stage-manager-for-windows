@@ -310,31 +310,64 @@ func TestSnapshots(t *testing.T) {
 	shoot("strip-lineup-many.png", s.view, 220, 760, nil)
 	d.onStage, a.fg.prev = nil, 0
 	s.line = lineup{}
-	// The overview of that display, spread out, the pointer on a window.
-	o := &overview{a: a, d: d, rect: d.mon.Work, scale: 1, phase: ovOpen, spreadFrom: 1, spreadTo: 1}
-	var ws []catalog.Window
-	var items []overviewItem
-	for _, g := range groups {
-		for _, w := range g.windows {
-			items = append(items, overviewItem{w: float32(w.Frame.W()), h: float32(w.Frame.H()), cx: float32(len(ws) * 37 % 300), cy: float32(len(ws) * 140)})
-			ws = append(ws, w)
+	// The overview of that display, spread out: a few stages, one of them
+	// named, and windows of none; then the pointer on a window, a window
+	// dragged onto another stage, and one dragged to where it has its own.
+	spread := func(windows int) *overview {
+		o := &overview{a: a, d: d, rect: d.mon.Work, scale: 1, phase: ovOpen, spreadFrom: 1, spreadTo: 1, area: ui.Rect{X: overviewMargin, Y: overviewMargin, W: 2560 - 2*overviewMargin, H: 1392 - 2*overviewMargin}}
+		titles := []string{"main.go - stage-manager - Visual Studio Code", "README.md", "Quarterly report - Google Docs", "Inbox (3)", "Issues"}
+		for _, g := range groups {
+			for _, w := range g.windows {
+				w.Title = titles[len(o.tiles)%len(titles)]
+				o.tiles = append(o.tiles, ovTile{w: w})
+			}
 		}
-	}
-	slots := layoutOverview(ui.Rect{X: overviewMargin, Y: overviewMargin, W: 2560 - 2*overviewMargin, H: 1392 - overviewMargin - overviewBottom},
-		items, overviewGapX, overviewGapY)
-	for i, w := range ws {
-		t := ovTile{w: w, name: w.App, icon: a.media.icons[w.App]}
-		if st := a.media.stills[w.HWND]; st != nil {
-			t.still = st.card
+		for i := len(o.tiles); i < windows; i++ {
+			// Of no stage: exceptions', and minimized.
+			w := o.tiles[i%8].w
+			w.HWND, w.App = winapi.HWND(1000+i), "none"
+			a.media.stills[w.HWND] = a.media.stills[o.tiles[i%8].w.HWND]
+			o.tiles = append(o.tiles, ovTile{w: w, free: true})
 		}
-		t.slot = o.screen(slots[i])
-		t.from, t.to, t.fromOp, t.toOp, t.fromSh, t.toSh = t.slot, t.slot, 1, 1, overviewShade, overviewShade
-		o.tiles = append(o.tiles, t)
+		for i := range o.tiles {
+			t := &o.tiles[i]
+			t.ov, t.name, t.icon = o, t.w.App, a.media.icons[t.w.App]
+			if t.free {
+				t.icon = a.media.icons["画图"]
+			}
+			t.size = overviewItem{w: float32(t.w.Frame.W()), h: float32(t.w.Frame.H())}
+			if st := a.media.stills[t.w.HWND]; st != nil {
+				t.still = st.card
+			}
+		}
+		o.plan(0)
+		o.spreadOut()
+		o.arrive()
+		return o
 	}
-	shoot("overview.png", o.view, 2560, 1392, func(tt *ui.Tester) {
-		x, y, w, h := o.local(o.tiles[2].slot)
-		tt.MoveTo(ui.Point{X: x + w/2, Y: y + h/2})
+	middleOf := func(o *overview, i int) ui.Point {
+		x, y, w, h := o.local(o.tiles[i].slot)
+		return ui.Point{X: x + w/2, Y: y + h/2}
+	}
+	before := d.sets
+	d.onStage = groups[1:2]
+	d.sets = []*set{newSet([]*group{groups[0], groups[3]}), newSet(groups[2:3]), newSet(groups[4:5])}
+	d.sets[0].name = "Writing"
+	o := spread(11)
+	shoot("overview.png", o.view, 2560, 1392, func(tt *ui.Tester) { tt.MoveTo(middleOf(o, 2)) })
+	o = spread(11)
+	shoot("overview-drag-stage.png", o.view, 2560, 1392, func(tt *ui.Tester) {
+		tt.Press(middleOf(o, 2), 0)
+		tt.MoveTo(middleOf(o, 0))
+		tt.Advance(time.Second)
 	})
+	o = spread(8)
+	shoot("overview-drag-new.png", o.view, 2560, 1392, func(tt *ui.Tester) {
+		tt.Press(middleOf(o, 2), 0)
+		tt.MoveTo(ui.Point{X: 2300, Y: 1250})
+		tt.Advance(time.Second)
+	})
+	d.sets, d.onStage = before, nil
 	// The mark in the hot corner, over a dark and a light taskbar: on the
 	// pointer's approach, under it, and pressed.
 	hint := &cornerHint{a: a, d: d, visible: true}

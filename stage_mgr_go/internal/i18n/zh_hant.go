@@ -165,6 +165,7 @@ var zhHant = Strings{
 	JoinStage:        "加入目前的舞台",
 	SplitSet:         "拆開組合",
 	CloseWindow:      "關閉視窗",
+	OwnStageHere:     "新舞台",
 	CloseWindows:     "關閉所有視窗",
 	StageList:        "在側邊欄頂部列出舞台上的視窗",
 	StageListDesc:    "舞台上有多個視窗時，在側邊欄頂部由上到下列出它們的即時縮圖，目前的視窗會醒目顯示。點選可將視窗移到最前；滑鼠停留時可移到新舞台或關閉；按住 Ctrl 點選可選取多個一起操作。把小框往下拖到卡片上就加入那個舞台，拖到卡片之間則單獨成一張卡片。",

@@ -626,3 +626,90 @@ func TestMergePutsSetIntoAnother(t *testing.T) {
 		t.Fatalf("stage %v", got)
 	}
 }
+
+// sorted is a display with a and b on the stage and the cards c+d, named, and e.
+func sorted(keep bool) *Display {
+	d := &Display{}
+	d.Keep(keep)
+	d.Init("a", t0)
+	d.Strip([]string{"a", "b", "c", "d", "e"})
+	d.Switch([]string{"a", "b"}, t0)
+	d.Gather([]string{"c"}, "d")
+	d.SetName("d", "work")
+	return d
+}
+
+func TestJoin(t *testing.T) {
+	all := []string{"a", "b", "c", "d", "e"}
+	for _, keep := range []bool{false, true} {
+		d := sorted(keep)
+		// Off the stage into a card: the others stay, under no name of the card's.
+		if !d.Join("a", "c", t0) || !slices.Equal(d.Stage(), []string{"b"}) {
+			t.Fatalf("keep %v: stage %v", keep, d.Stage())
+		}
+		if s := d.SetOf("a"); len(s) != 3 || !slices.Contains(s, "c") || d.Name("a") != "work" || d.Name("b") != "" {
+			t.Errorf("keep %v: a is with %v, named %q, b %q", keep, s, d.Name("a"), d.Name("b"))
+		}
+		// All there is on the stage: the card comes on with it.
+		if !d.Join("b", "e", t0) || !slices.Equal(d.Stage(), []string{"e", "b"}) {
+			t.Errorf("keep %v: stage %v, want e and b", keep, d.Stage())
+		}
+		// From a card onto the stage; the name stays with the card.
+		if !d.Join("d", "b", t0) || !d.OnStage("d") || d.Name("d") != "" || d.Name("c") != "work" {
+			t.Errorf("keep %v: stage %v, d named %q, c %q", keep, d.Stage(), d.Name("d"), d.Name("c"))
+		}
+		if d.Join("d", "b", t0) || d.Join("d", "gone", t0) || d.Join("gone", "b", t0) {
+			t.Errorf("keep %v: a move that is none", keep)
+		}
+		// An app alone brings its name where there is none.
+		d = sorted(keep)
+		d.SetName("e", "songs")
+		if d.Join("e", "a", t0); d.Name("a") != "songs" {
+			t.Errorf("keep %v: the stage is named %q", keep, d.Name("a"))
+		}
+		n := 0
+		for _, s := range d.Strip(all) {
+			n += len(s)
+		}
+		if want := map[bool]int{false: 2, true: 5}[keep]; n != want {
+			t.Errorf("keep %v: the strip holds %d apps, want %d", keep, n, want)
+		}
+	}
+}
+
+func TestAlone(t *testing.T) {
+	all := []string{"a", "b", "c", "d", "e"}
+	d := sorted(false)
+	before := d.Strip(all)
+	if d.Alone("e", "", t0) || d.Alone("gone", "", t0) {
+		t.Error("alone already")
+	}
+	if !d.Alone("a", "e", t0) || !slices.Equal(d.Stage(), []string{"b"}) {
+		t.Fatalf("stage %v", d.Stage())
+	}
+	got := d.Strip(all)
+	i := slices.IndexFunc(got, func(s []string) bool { return s[0] == "a" })
+	if len(got) != len(before)+1 || i < 0 || len(got[i]) != 1 || i+1 >= len(got) || got[i+1][0] != "e" {
+		t.Errorf("the strip is %v, want a right above e", got)
+	}
+	// Out of a named card, to the end; the name stays.
+	if !d.Alone("c", "", t0) || d.Name("c") != "" || d.Name("d") != "work" {
+		t.Errorf("c is named %q, d %q", d.Name("c"), d.Name("d"))
+	}
+	if got := d.Strip(all); !slices.Equal(got[len(got)-1], []string{"c"}) {
+		t.Errorf("the strip is %v, want c last", got)
+	}
+	// Before the stage is at the top of a strip that does not hold it.
+	d = sorted(false)
+	d.Alone("d", "a", t0)
+	if got := d.Strip(all); !slices.Equal(got[0], []string{"d"}) {
+		t.Errorf("the strip is %v, want d first", got)
+	}
+	// In one that does, right above it.
+	d = sorted(true)
+	d.Alone("d", "a", t0)
+	got = d.Strip(all)
+	if i := slices.IndexFunc(got, func(s []string) bool { return slices.Contains(s, "a") }); i < 1 || !slices.Equal(got[i-1], []string{"d"}) {
+		t.Errorf("the strip is %v, want d right above the stage", got)
+	}
+}
